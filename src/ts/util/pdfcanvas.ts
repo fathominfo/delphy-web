@@ -77,7 +77,7 @@ export class PdfCanvas {
 
   drawTitle(title: string, x = 0, y = 0, fontSize = 24, fontWeight = 700) {
     this.ctx.fillStyle = UI_COLORS.title;
-    this.doc.setFont("Roboto", `${fontWeight}`);
+    this.doc.setFont("MDSystem", `${fontWeight}`);
     this.doc.setFontSize(fontSize);
     this.ctx.fillText(title, x, y);
   }

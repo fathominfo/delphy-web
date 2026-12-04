@@ -27,7 +27,7 @@ type OptionCount = {[name: string]: number};
 const FADE_OPACITY = 0.3;
 const TIP_LABEL_FONT_SIZE = 12;
 const TIP_MARKER_RADIUS = 3;
-const TIP_LABEL_OFFSET_X = 5;
+const TIP_LABEL_OFFSET_X = 7;
 
 
 export class MccTreeCanvas extends TreeCanvas {
@@ -386,18 +386,16 @@ export class MccTreeCanvas extends TreeCanvas {
   }
 
 
-  setColorsByNothing(_tree: Tree): void { // eslint-disable-line @typescript-eslint/no-unused-vars
+  setColorsByNothing(_tree: Tree): void { // *pdf* tree branch
     const mccConfig = this.mccConfig,
       size = this.nodeYs.length;
     if (!mccConfig) return;
-    this.metadataNodeValues = mccConfig.getMetadataValues();
-    this.metadataNodeValueOptions = mccConfig.getMetadataTipCounts();
     for (let index = 0; index < size; index++) {
       const color = HI_CONFIDENCE_COLOR;
       this.nodeColors[index] = color;
       this.branchColors[index] = color;
     }
-    this.colorsUnSet = false;
+    // this.colorsUnSet = false;
   }
 
 

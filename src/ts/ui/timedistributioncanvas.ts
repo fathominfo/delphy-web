@@ -1,4 +1,5 @@
 import {MONTHS_SHORT, toDateString, toDateTokens, toFullDateString} from '../pythia/dates';
+import { PdfCanvas } from '../util/pdfcanvas';
 import {CHART_TEXT_FONT, UNSET, constrain, getPercentLabel, measureText, resizeCanvas} from './common';
 import { TimeDistribution } from './timedistribution';
 
@@ -17,6 +18,7 @@ const SERIES_COLOR = 'rgba(80, 80, 80, ';
 const LINE_COLOR = 'rgba(156, 156, 156, ';
 
 let READOUT_SERIES_TEMPLATE: HTMLElement;
+const LABEL_ROW_HEIGHT = 16;
 
 export class DistributionSeries {
   distribution: TimeDistribution;
@@ -42,8 +44,8 @@ export class DistributionSeries {
 const PADDING = 5;
 
 export class TimeDistributionCanvas {
-  series: [DistributionSeries, DistributionSeries?];
-  canvas: HTMLCanvasElement;
+  series: DistributionSeries[];// [DistributionSeries, DistributionSeries?];
+  canvas: HTMLCanvasElement | PdfCanvas;
   ctx: CanvasRenderingContext2D;
   width: number;
   drawWidth: number;
@@ -60,10 +62,10 @@ export class TimeDistributionCanvas {
   startIndex: number;
   endIndex: number;
 
-  readout: HTMLElement;
+  readout: HTMLElement | null;
 
-  constructor(series: [DistributionSeries, DistributionSeries?],
-    minDate: number, maxDate: number, canvas: HTMLCanvasElement, readout: HTMLElement
+  constructor(series: DistributionSeries[], //[DistributionSeries, DistributionSeries?]
+    minDate: number, maxDate: number, canvas: HTMLCanvasElement | PdfCanvas, readout: HTMLElement | null
   ) {
     this.series = series;
     this.minDate = minDate;
@@ -81,11 +83,12 @@ export class TimeDistributionCanvas {
     this.height = 0;
     this.xheight = 0;
     this.allSeriesBandMax = Math.max(...this.series.map(s=>s?.distribution.bandMax || 0));
-
-    this.canvas.addEventListener("mouseover", e=>this.handleMouseover(e));
-    this.canvas.addEventListener("mousemove", e=>this.handleMousemove(e));
-    this.canvas.addEventListener("mouseout", ()=>this.handleMouseout());
-    this.canvas.addEventListener('contextmenu', (event)=>this.handleRightClick(event));
+    if (this.canvas instanceof HTMLCanvasElement) {
+      this.canvas.addEventListener("mouseover", e => this.handleMouseover(e));
+      this.canvas.addEventListener("mousemove", e => this.handleMousemove(e));
+      this.canvas.addEventListener("mouseout", () => this.handleMouseout());
+      this.canvas.addEventListener('contextmenu', (event) => this.handleRightClick(event));
+    }
 
     this.readout = readout;
     if (readout) {
@@ -115,14 +118,49 @@ export class TimeDistributionCanvas {
     this.resize();
   }
 
-  resize():void {
-    const {width, height} = resizeCanvas(this.canvas);
+  resize(): void {
+    if (!(this.canvas instanceof HTMLCanvasElement)) return;
+    const { width, height } = resizeCanvas(this.canvas);
     this.width = width;
     this.drawWidth = width - margin.right;
     this.height = height;
     this.xheight = this.height;
     this.ctx.textBaseline = 'top';
     this.ctx.font = CHART_TEXT_FONT;
+  }
+
+
+  setFixedSize(width: number, height: number): void {
+    this.width = width;
+    this.drawWidth = width - margin.right;
+    this.height = height;
+    this.xheight = height;
+  }
+
+  labelMedianStatic(ds: DistributionSeries, index: number) {
+    const { ctx, width, drawWidth, xheight } = this;
+    const { distribution, color } = ds;
+
+    const x = this.xFor(distribution.medianKDE, drawWidth);
+    const label = `${ds.name}: ${toFullDateString(distribution.medianKDE)}`;
+    const labelY = margin.top + index * LABEL_ROW_HEIGHT;
+
+    ctx.fillStyle = color;
+    ctx.strokeStyle = color;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    ctx.font = CHART_TEXT_FONT;
+    ctx.globalAlpha = 0.8;
+
+    const textW = measureText(ctx, label).width;
+    ctx.fillText(label, constrain(x, textW / 2, width - textW / 2), labelY);
+
+    ctx.globalAlpha = 0.4;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(x, xheight);
+    ctx.lineTo(x, labelY + LABEL_ROW_HEIGHT - 2);
+    ctx.stroke();
   }
 
   setDateRange(zoomMinDate: number, zoomMaxDate: number) : void {
@@ -372,6 +410,7 @@ export class TimeDistributionCanvas {
       if (!this.hoverDate || !this.hoverX) return;
 
       const {distribution} = ds;
+      if (this.readout === null) return;
       const series = this.readout.querySelectorAll(".time-chart--series")[i] as HTMLElement;
       if (distribution.total === 0) {
         (series.querySelector(".value-label") as HTMLElement).innerText = "";
@@ -405,11 +444,27 @@ export class TimeDistributionCanvas {
     });
   }
 
+  drawPdf(): void {
+    const { series } = this;
+    this.drawBaseline();
+    series.forEach((ds, i) => {
+      const distribution = ds.distribution;
 
-  draw():void {
-    const {ctx, width, height, series} = this;
+      if (distribution.range > 0) {
+        this.drawDistribution(ds);
+      } else {
+        this.drawCertainty(ds);
+      }
 
-    ctx.clearRect(0, 0, width, height);
+      this.labelMedianStatic(ds, i);
+    });
+  }
+
+  draw(): void {
+    const { ctx, width, height, series } = this;
+    if (this.canvas instanceof HTMLCanvasElement) {
+      ctx.clearRect(0, 0, width, height);
+    }
 
     // ctx.fillStyle = `${BG_COLOR} 1)`;
     // ctx.fillRect(0, 0, width, height);

@@ -417,13 +417,24 @@ interface TextPosition {
   baseline: CanvasTextBaseline
 }
 
+
+function getFallbackTextHeight(ctx: CanvasRenderingContext2D): number {
+  const match = /(\d+(?:\.\d+)?)px/.exec(ctx.font || "");
+  return match ? parseFloat(match[1]) : 12;
+
+}
 export function measureText(ctx: CanvasRenderingContext2D, text: string, textPosition?: TextPosition): MyTextMetrics {
   const metrics = ctx.measureText(text);
   const width = metrics.width;
-  const height = metrics.actualBoundingBoxAscent + metrics.actualBoundingBoxDescent;
-  const myMetrics: MyTextMetrics = {width, height};
+
+  let height = metrics.actualBoundingBoxAscent + metrics.actualBoundingBoxDescent;
+  if (!Number.isFinite(height)) {
+    height = getFallbackTextHeight(ctx);
+  }
+
+  const myMetrics: MyTextMetrics = { width, height };
   if (textPosition) {
-    const {x, y, align, baseline} = textPosition;
+    const { x, y, align, baseline} = textPosition;
     let left: number | undefined, right: number | undefined, top: number | undefined, bottom: number | undefined;
 
     const setLeftAlign = () => {
