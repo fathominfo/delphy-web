@@ -35,10 +35,6 @@ const PDF_FONT_SIZE = {
   small: 12
 }
 
-export type LegendOptions = {
-  fontSize: number, lineHeight: number, applyFont?: (ctx: CanvasCtx, fontSize: number) => void;
-}
-
 const pdf_dimensions = {
   width: 1200,
   height: 800,
@@ -47,11 +43,9 @@ const pdf_dimensions = {
     bottom: 20,
     left: 40,
     right: 40
-  }
+  },
+  padding: 10
 }
-
-const PADDING = 10;
-
 
 export function setupDownload(sharedState: SharedState) {
   const downloadBtn = document.querySelector(".nav-download-button") as HTMLButtonElement;
@@ -85,83 +79,13 @@ export function setupDownload(sharedState: SharedState) {
   });
 }
 
-function measure(ctx: CanvasCtx, text: string): number {
+function measureCtxText(ctx: CanvasCtx, text: string): number {
   return (ctx.measureText(text) as unknown as { width: number }).width;
 }
 
-function drawCredibilityLegend(ctx: CanvasCtx, bounds: LegendBounds, mccconfig: MccConfig) {
-  const boxW = 20, boxH = 10;
-  const x = bounds.x + bounds.width / 2 - boxW * 4;
-  const y = bounds.y + bounds.height / 2 - boxH * 4;
-  ctx.fillStyle = "#000";
-  ctx.fillText("Credibility", x, y - 30);
 
-  ctx.fillStyle = LOW_CONFIDENCE_COLOR;
-  ctx.fillRect(x, y, boxW, boxH);
-  ctx.fillText(`Under ${100 * mccconfig.confidenceThreshold}%`, x + boxW * 1.5, y + boxH);
-
-  ctx.fillStyle = HI_CONFIDENCE_COLOR;
-  ctx.fillRect(x, y + boxH * 2, boxW, boxH);
-  ctx.fillText(`Over ${100 * mccconfig.confidenceThreshold}%`, x + boxW * 1.5, y + boxH + boxH * 2);
-}
-
-function drawMetadataLegend(lineHeight: number, entries: Map<string, string>, bounds: LegendBounds, ctx: CanvasCtx) {
-  const labels = [...entries.keys()];
-  const boxSize = lineHeight / 3;
-  const textOffset = boxSize * 2;
-
-  const longestLabelWidth = labels.reduce((max, l) => Math.max(max, measure(ctx, l)), 0) * 0.7;
-  const columnWidth = textOffset + longestLabelWidth;
-
-  const rowsPerColumn = Math.max(1, Math.floor(bounds.height / lineHeight));
-  const columns = Math.ceil(labels.length / rowsPerColumn);
-  const visibleRows = Math.min(labels.length, rowsPerColumn);
-
-  const legendWidth = columns * columnWidth;
-  const legendHeight = visibleRows * lineHeight;
-
-  // center the legend inside the bounds
-  const left = bounds.x + Math.max(0, (bounds.width - legendWidth) / 2);
-  const top = bounds.y + Math.max(0, (bounds.height - legendHeight) / 2);
-
-  ctx.textAlign = 'left';
-
-  labels.forEach((label, i) => {
-    const column = Math.floor(i / rowsPerColumn);
-    const row = i % rowsPerColumn;
-    const baselineY = top + row * lineHeight + lineHeight * 0.35;
-    const colX = left + column * columnWidth;
-
-    ctx.fillStyle = entries.get(label)!;
-    ctx.fillRect(colX, baselineY - boxSize, boxSize, boxSize);
-    ctx.fillText(label, colX + textOffset, baselineY);
-  });
-}
-
-export function drawLegend(
-  mccconfig: MccConfig,
-  ctx: CanvasCtx,
-  entries: Map<string, string> | null, // label -> color
-  bounds: LegendBounds,
-  options: LegendOptions
-): void {
-  const { fontSize, lineHeight, applyFont } = options;
-
-  ctx.save();
-  if (applyFont) {
-    applyFont(ctx, fontSize);
-  } else {
-    (ctx as CanvasRenderingContext2D).font = `${fontSize}px Roboto, sans-serif`;
-  }
-
-  if (mccconfig.colorOption === ColorOption.confidence) {
-    drawCredibilityLegend(ctx, bounds, mccconfig);
-  } else if (entries && mccconfig.colorOption === ColorOption.metadata) {
-    drawMetadataLegend(lineHeight, entries, bounds, ctx);
-  }
-  ctx.restore();
-}
 export class MccExporter {
+  private canvas: PdfCanvas | null;
   private mccRef!: MccRef;
   private mcc!: MccTree;
   private mccConfig!: MccConfig;
@@ -172,6 +96,7 @@ export class MccExporter {
 
 
   constructor(options: ExportOptions) {
+    this.canvas = null;
     this.options = options;
   }
 
@@ -192,19 +117,155 @@ export class MccExporter {
     this.mccRef.release();
   }
 
-  private applyColorOption(): void {
-    const { colorOption } = this.options;
-    this.mccConfig.colorOption = colorOption === "metadata" ? ColorOption.metadata : colorOption === "credibility" ? ColorOption.confidence : ColorOption.none;
-  }
-
   private get isZoomed(): boolean {
     const { verticalZoom, horizontalZoom } = this.mccConfig;
     return verticalZoom > 1 || horizontalZoom > 1;
   }
 
+  // ----- PNG --------------------------------------------------------------
+
+  private renderTreeToPNG(
+    zoom: boolean,
+    width: number,
+    height: number,
+    scale: number
+  ): { canvas: HTMLCanvasElement; tree: MccTreeCanvas } {
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d') as CanvasRenderingContext2D;
+    const tree = new MccTreeCanvas(canvas, ctx);
+    canvas.width = width * scale;
+    canvas.height = height * scale;
+    tree.width = width;
+    tree.height = height;
+    ctx.scale(scale, scale);
+    this.drawTree(tree, zoom);
+    return { canvas, tree };
+  }
+
+  private exportPNG(): void {
+    const { width, height, margin, padding } = pdf_dimensions;
+    const scale = 3;
+
+    const { canvas: mccTreeCanvas, tree } = this.renderTreeToPNG(false, width / 2, height, scale);
+
+    const outCanvas = document.createElement('canvas');
+    outCanvas.width = width * scale;
+    outCanvas.height = height * scale;
+    const outctx = outCanvas.getContext('2d') as CanvasRenderingContext2D;
+    outctx.fillStyle = '#fff';
+    outctx.fillRect(0, 0, width * scale, height * scale);
+    outctx.drawImage(mccTreeCanvas, margin.left * scale, margin.top * scale);
+
+    if (this.isZoomed) {
+      const { canvas: zoomedCanvas } = this.renderTreeToPNG(true, width / 2, height, scale);
+      outctx.drawImage(zoomedCanvas, (margin.left + width / 2 + padding) * scale, margin.top * scale);
+    } else {
+      const legendBounds: LegendBounds = {
+        x: margin.left + width / 2 + padding,
+        y: margin.top,
+        width: width / 2 - margin.left - margin.right - padding,
+        height: height - margin.top - margin.bottom,
+      };
+      outctx.save();
+      outctx.scale(scale, scale);
+      this.drawLegend(this.mccConfig, outctx, this.legendColors(tree), legendBounds);
+      outctx.restore();
+    }
+
+    this.downloadDataUrl(outCanvas.toDataURL('image/png'), `delphy-${getTimestampString()}.png`);
+  }
+
+  private downloadDataUrl(href: string, filename: string): void {
+    const a = document.createElement('a');
+    a.href = href;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => a.remove(), 10000);
+  }
+
+
+  // ----- pdf helpers -----------------------------
+
+  private drawCredibilityLegend(ctx: CanvasCtx, bounds: LegendBounds, mccconfig: MccConfig) {
+    const boxW = 20, boxH = 10;
+    const x = bounds.x + bounds.width / 2 - boxW * 4;
+    const y = bounds.y + bounds.height / 2 - boxH * 4;
+    ctx.fillStyle = "#000";
+    ctx.fillText("Credibility", x, y - 30);
+
+    ctx.fillStyle = LOW_CONFIDENCE_COLOR;
+    ctx.fillRect(x, y, boxW, boxH);
+    ctx.fillText(`Under ${100 * mccconfig.confidenceThreshold}%`, x + boxW * 1.5, y + boxH);
+
+    ctx.fillStyle = HI_CONFIDENCE_COLOR;
+    ctx.fillRect(x, y + boxH * 2, boxW, boxH);
+    ctx.fillText(`Over ${100 * mccconfig.confidenceThreshold}%`, x + boxW * 1.5, y + boxH + boxH * 2);
+  }
+
+  private drawMetadataLegend(lineHeight: number, entries: Map<string, string>, bounds: LegendBounds, ctx: CanvasCtx) {
+    const labels = [...entries.keys()];
+    const boxSize = lineHeight / 3;
+    const textOffset = boxSize * 2;
+
+    const longestLabelWidth = labels.reduce((max, l) => Math.max(max, measureCtxText(ctx, l)), 0) * 0.7;
+    const columnWidth = textOffset + longestLabelWidth;
+
+    const rowsPerColumn = Math.max(1, Math.floor(bounds.height / lineHeight));
+    const columns = Math.ceil(labels.length / rowsPerColumn);
+    const visibleRows = Math.min(labels.length, rowsPerColumn);
+
+    const legendWidth = columns * columnWidth;
+    const legendHeight = visibleRows * lineHeight;
+
+    // center the legend inside the bounds
+    const left = bounds.x + Math.max(0, (bounds.width - legendWidth) / 2);
+    const top = bounds.y + Math.max(0, (bounds.height - legendHeight) / 2);
+
+    ctx.textAlign = 'left';
+
+    labels.forEach((label, i) => {
+      const column = Math.floor(i / rowsPerColumn);
+      const row = i % rowsPerColumn;
+      const baselineY = top + row * lineHeight + lineHeight * 0.35;
+      const colX = left + column * columnWidth;
+
+      ctx.fillStyle = entries.get(label)!;
+      ctx.fillRect(colX, baselineY - boxSize, boxSize, boxSize);
+      ctx.fillText(label, colX + textOffset, baselineY);
+    });
+  }
+
+  private drawLegend(
+    mccconfig: MccConfig,
+    ctx: CanvasCtx,
+    entries: Map<string, string> | null, // label -> color
+    bounds: LegendBounds
+  ): void {
+    if (!this.canvas) return;
+    const fontSize = 18, lineHeight = 20;
+    this.canvas.setFont("MDSystem", "400");
+    this.canvas.setFontSize(fontSize);
+    ctx.save();
+
+    if (mccconfig.colorOption === ColorOption.confidence) {
+      this.drawCredibilityLegend(ctx, bounds, mccconfig);
+    } else if (entries && mccconfig.colorOption === ColorOption.metadata) {
+      this.drawMetadataLegend(lineHeight, entries, bounds, ctx);
+    }
+    ctx.restore();
+  }
+
+  private applyColorOption(): void {
+    const { colorOption } = this.options;
+    this.mccConfig.colorOption = colorOption === "metadata" ? ColorOption.metadata : colorOption === "credibility" ? ColorOption.confidence : ColorOption.none;
+  }
+
   private legendColors(tree: MccTreeCanvas): Map<string, string> | null {
     return this.mccConfig.metadataField === null ? null : tree.getLegendColors();
   }
+
+  // ------- MCC helpers ------------------------------------
 
   private drawTree(
     treeCanvas: MccTreeCanvas,
@@ -259,103 +320,6 @@ export class MccExporter {
     ctx.stroke();
   }
 
-  private renderTreeToCanvas(
-    zoom: boolean,
-    width: number,
-    height: number,
-    scale: number
-  ): { canvas: HTMLCanvasElement; tree: MccTreeCanvas } {
-    const canvas = document.createElement('canvas');
-    const ctx = canvas.getContext('2d') as CanvasRenderingContext2D;
-    const tree = new MccTreeCanvas(canvas, ctx);
-    canvas.width = width * scale;
-    canvas.height = height * scale;
-    tree.width = width;
-    tree.height = height;
-    ctx.scale(scale, scale);
-    this.drawTree(tree, zoom);
-    return { canvas, tree };
-  }
-
-  // ----- PNG --------------------------------------------------------------
-
-  private exportPNG(): void {
-    const { width, height, margin } = pdf_dimensions;
-    const scale = 3;
-
-    const { canvas: mccTreeCanvas, tree } = this.renderTreeToCanvas(false, width / 2, height, scale);
-
-    const outCanvas = document.createElement('canvas');
-    outCanvas.width = width * scale;
-    outCanvas.height = height * scale;
-    const outctx = outCanvas.getContext('2d') as CanvasRenderingContext2D;
-    outctx.fillStyle = '#fff';
-    outctx.fillRect(0, 0, width * scale, height * scale);
-    outctx.drawImage(mccTreeCanvas, margin.left * scale, margin.top * scale);
-
-    if (this.isZoomed) {
-      const { canvas: zoomedCanvas } = this.renderTreeToCanvas(true, width / 2, height, scale);
-      outctx.drawImage(zoomedCanvas, (margin.left + width / 2 + PADDING) * scale, margin.top * scale);
-    } else {
-      const legendBounds: LegendBounds = {
-        x: margin.left + width / 2 + PADDING,
-        y: margin.top,
-        width: width / 2 - margin.left - margin.right - PADDING,
-        height: height - margin.top - margin.bottom,
-      };
-      outctx.save();
-      outctx.scale(scale, scale);
-      drawLegend(this.mccConfig, outctx, this.legendColors(tree), legendBounds, { fontSize: 18, lineHeight: 20 });
-      outctx.restore();
-    }
-
-    this.downloadDataUrl(outCanvas.toDataURL('image/png'), `delphy-${getTimestampString()}.png`);
-  }
-
-  private downloadDataUrl(href: string, filename: string): void {
-    const a = document.createElement('a');
-    a.href = href;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    setTimeout(() => a.remove(), 10000);
-  }
-
-  // ----- PDF --------------------------------------------------------------
-
-  private async exportPDF(): Promise<void> {
-    const { width, height, margin } = pdf_dimensions;
-    const canvas = new PdfCanvas(width, height, 'landscape');
-    const ctx = canvas.getContext();
-
-    // jspdf does not support .otf files, so we have these home made .ttf conversions
-    await Promise.all([
-      canvas.addFont('/assets/fonts/roboto/roboto-bold.ttf', 'Roboto', '700'),
-      canvas.addFont('/assets/fonts/roboto/roboto-medium.ttf', 'Roboto', '500'),
-      canvas.addFont('/assets/fonts/MDSystemStandard/MDSystem-Bold.ttf', 'MDSystem', '700'),
-      canvas.addFont('/assets/fonts/MDSystemStandard/MDSystem-Medium.ttf', 'MDSystem', '500'),
-      canvas.addFont('/assets/fonts/MDSystemStandard/MDSystem-Regular.ttf', 'MDSystem', '400'),
-    ]);
-
-    const drawingWidth = width - margin.left - margin.right;
-    const drawingHeight = height - margin.top - margin.bottom - PADDING;
-
-    this.drawPdfMainPage(canvas, ctx, drawingWidth, drawingHeight);
-
-
-    if (this.isZoomed) {
-      canvas.addPage();
-      this.drawPdfZoomPage(canvas, ctx, drawingWidth, drawingHeight);
-    }
-
-    if (this.selectedNodes.length > 0) {
-      canvas.addPage();
-      this.drawSelectedNodePage(canvas, ctx, drawingWidth, drawingHeight);
-
-    }
-    canvas.save(`delphy-${getTimestampString()}.pdf`);
-  }
-
   private drawSingleNodeInfo(canvas: PdfCanvas, ctx: CanvasCtx, tree: MccTreeCanvas, tips: number[], whichNode: 0 | 1 | 2, confidence: number) {
     const displayNodes = [DisplayNode.node1, DisplayNode.node2, DisplayNode.mrca];
 
@@ -366,7 +330,6 @@ export class MccExporter {
     ctx.translate(0, PDF_FONT_SIZE.h2);
 
     canvas.setFontSize(PDF_FONT_SIZE.h4);
-    canvas.setFont("MDSystem", "700");
     let tipInfo = "";
     if (tips.length === 1) {
       tipInfo = `Tip ${tree.getTipId(tips[0])}`
@@ -381,16 +344,6 @@ export class MccExporter {
       ctx.fillText(`monophyletic in ${(confidence * 100).toFixed(2)}% of base trees.`, tipInfoW, 0);
     }
     ctx.translate(0, PDF_FONT_SIZE.h2);
-
-    // ctx.translate(0, 20);
-    // tips.forEach((tip, index) => {
-    //   const tipID = this.mcc.getBaseTree(0).getNameOf(tip);
-    //   ctx.fillText(`${tipID}`, 50, index * 20);
-    // })
-
-    // Estimated metadata
-    // Lineage prevalence over time
-    // Showing 95% confidence range
   }
 
   private drawTimeDistribution(
@@ -404,213 +357,18 @@ export class MccExporter {
     ctx.save();
     ctx.translate(x, y);
 
-    const tdc = new TimeDistributionCanvas(series, minDate, maxDate, canvas, null);
-    tdc.setFixedSize(w, h);
+    const timeDistCanvas = new TimeDistributionCanvas(series, minDate, maxDate, canvas, null);
+    timeDistCanvas.setFixedSize(w, h);
 
     canvas.setFont("MDSystem", "400");
     canvas.setFontSize(PDF_FONT_SIZE.small);
-    tdc.drawPdf();
+    timeDistCanvas.drawPdf();
     ctx.restore();
   }
 
-  private drawSelectedNodePage(canvas: PdfCanvas, ctx: CanvasCtx, drawingWidth: number, drawingHeight: number) {
-    const { margin } = pdf_dimensions;
-    ctx.save();
-    ctx.translate(margin.left, margin.top);
-    canvas.drawTitle("Selected Nodes");
-    const { pythia, mrcaIndex, selectedNodes } = this;
-    console.log(`Adding page for ${selectedNodes.length} selected node(s)...`)
-    const hasMRCA = mrcaIndex && mrcaIndex >= 0;
-
-    // ==== left: draw tree and nodes on tree ====
-    const treeCanvas = new MccTreeCanvas(canvas, ctx);
-    treeCanvas.width = drawingWidth / 3;
-    treeCanvas.height = drawingHeight;
-    ctx.translate(0, PADDING);
-    this.drawTree(treeCanvas, false, canvas);
-    const displayNodes = [DisplayNode.node1, DisplayNode.node2];
-    for (let i = 0; i < selectedNodes.length; i++) {
-      const nodeIndex = selectedNodes[i];
-      this.drawNodeOnTree(treeCanvas, ctx, nodeIndex, getNodeColor(displayNodes[i]));
-    }
-
-    if (hasMRCA) {
-      this.drawNodeOnTree(treeCanvas, ctx, mrcaIndex, getNodeColor(DisplayNode.mrca), true);
-    }
-    ctx.restore();
-    ctx.save();
-
-
-    // draw time distribution of selected nodes
-    // const mcc = this.mccRef.getMcc();
-    // this.mccRef.release();
-    // const rootIndex = mcc.getRootIndex();
-    // const minDate = mcc.getTimeOf(rootIndex);
-    // const maxDate = pythia.maxDate;
-    // // const pdfTimeCanvas =
-    // const timeDistributionCanvas = new TimeDistributionCanvas([], minDate, maxDate, canvas, null);
-    const mcc = this.mccRef.getMcc();
-    const rootIndex = mcc.getRootIndex();
-    const minDate = mcc.getTimeOf(rootIndex);
-    const maxDate = pythia.maxDate;
-
-    // however the web "lineages" view gets these:
-    const getTimes = (nodeIndex: number): number[] =>
-      pythia.getNodeTimeDistribution(nodeIndex, mcc);
-
-    const colorA = getNodeColor(DisplayNode.node1);
-    const colorB = getNodeColor(DisplayNode.node2);
-    const colorM = getNodeColor(DisplayNode.mrca);
-
-    const root = new DistributionSeries("Root", getTimes(rootIndex), "root", "rgba(80,80,80,1)");
-    // right column
-    const rightX = margin.left + treeCanvas.width + 300 + PADDING * 3; // adjust to your layout
-    const chartW = 280, chartH = 90;
-    const y = margin.top + PADDING;
-    if (hasMRCA) {
-      const mrca = new DistributionSeries("MRCA", getTimes(mrcaIndex), "mrca", colorM);
-      const nodeA = new DistributionSeries("Node A", getTimes(selectedNodes[0]), "node-a", colorA);
-      const nodeB = new DistributionSeries("Node B", getTimes(selectedNodes[1]), "node-b", colorB);
-      this.drawTimeDistribution(canvas, ctx, [root, mrca, nodeA, nodeB], minDate, maxDate, rightX, y, chartW, chartH);
-    }
-
-    //  ==== center: for each selected node ====
-    const midleColumnX = treeCanvas.width + 50 + margin.left;
-    const { h } = this.drawCanvasOnPdf("lineages--node-layout--chart-canvas", canvas, midleColumnX, margin.top + PADDING);
-    ctx.translate(midleColumnX, margin.top + PADDING);
-    ctx.translate(0, h + PADDING * 2);
-
-    const nodeConfidence = this.mccRef.getNodeConfidence();
-    if (hasMRCA) {
-      this.drawSingleNodeInfo(canvas, ctx, treeCanvas, pythia.getMccNodeTips(mrcaIndex), 2, nodeConfidence[mrcaIndex]);
-      ctx.translate(0, PADDING);
-    }
-    this.drawSingleNodeInfo(canvas, ctx, treeCanvas, pythia.getMccNodeTips(selectedNodes[0]), 0, nodeConfidence[selectedNodes[0]]);
-    ctx.translate(0, PADDING);
-
-    this.drawSingleNodeInfo(canvas, ctx, treeCanvas, pythia.getMccNodeTips(selectedNodes[1]), 1, nodeConfidence[selectedNodes[1]]);
-    ctx.translate(0, PADDING);
-
-    const bottomSectionY = pdf_dimensions.height - margin.bottom - (pdf_dimensions.height - margin.top - margin.bottom) / 4 - PADDING;
-    ctx.restore();
-    ctx.translate(midleColumnX, bottomSectionY);
-    canvas.drawTitle("Mean lineage prevalence over time", 0, 0, PDF_FONT_SIZE.h2);
-
-    const { w: prevalence_w, h: prevalence_h } = this.drawCanvasOnPdf("lineages--prevalence--chart", canvas, midleColumnX, bottomSectionY + PADDING * 2);
-    // chart axis and labels
-
-    ctx.translate(0, prevalence_h + 30);
-    // dates
-    ctx.fillStyle = "#888";
-    canvas.setFont("MDSystem", "400");
-    canvas.setFontSize(PDF_FONT_SIZE.small);
-    const [zoomMinDate, zoomMaxDate] = treeCanvas.getZoomedDateRange();
-    ctx.fillText(toFullDateString(zoomMinDate), 0, 0); //TODO: start date seems to be different from web, why?
-    const maxDateStr = toFullDateString(zoomMaxDate).trim();
-    const labelW = measure(ctx, maxDateStr);
-    ctx.fillText(maxDateStr, prevalence_w - labelW / 2, 0);
-    // ctx.restore();
-
-    // prevalence %
-    // ctx.fillStyle = "#888";
-    // canvas.setFont("MDSystem", "400");
-    // canvas.setFontSize(PDF_FONT_SIZE.small);
-    // ctx.translate(midleColumnX, bottomSectionY);
-    ctx.translate(prevalence_w + 4, - prevalence_h);
-    ctx.fillText("100%", 0, -PDF_FONT_SIZE.small / 2);
-    ctx.translate(0, prevalence_h / 2);
-    ctx.fillText("50%", 0, -PDF_FONT_SIZE.small / 2);
-
-    ctx.restore();
-  }
-
-  private drawPdfLegend(canvas: PdfCanvas, bounds: LegendBounds, treeCanvas: MccTreeCanvas): void {
-    drawLegend(this.mccConfig, canvas.getContext(), this.legendColors(treeCanvas), bounds, {
-      fontSize: 18,
-      lineHeight: 20,
-      applyFont: (_, size) => {
-        canvas.setFont("MDSystem", "400");
-        canvas.setFontSize(size);
-      }
-    });
-  }
-
-  private drawPdfMainPage(canvas: PdfCanvas, ctx: Context2d, drawingWidth: number, drawingHeight: number): void {
-    const { margin } = pdf_dimensions;
-
-    const treeCanvas = new MccTreeCanvas(canvas, ctx);
-    ctx.save();
-    ctx.translate(margin.left, margin.top);
-    canvas.drawTitle('Maximum Clade Credibility Tree');
-    ctx.translate(0, PADDING);
-
-    treeCanvas.width = drawingWidth / 2;
-    treeCanvas.height = drawingHeight;
-    this.drawTree(treeCanvas, false, canvas);
-
-    const bounds: LegendBounds = {
-      x: treeCanvas.width + PADDING,
-      y: 0,
-      width: drawingWidth / 2 - PADDING,
-      height: drawingHeight,
-    };
-    this.drawPdfLegend(canvas, bounds, treeCanvas);
-    ctx.restore();
-  }
-
-  private drawPdfZoomPage(canvas: PdfCanvas, ctx: Context2d, drawingWidth: number, drawingHeight: number): void {
-    const { margin } = pdf_dimensions;
-
-    // ========= MINI MAP (full tree) =====
-    const miniTreeMap = new MccTreeCanvas(canvas, ctx);
-    miniTreeMap.width = drawingWidth / 5;
-    miniTreeMap.height = drawingHeight / 2;
-
-    ctx.save();
-    ctx.translate(margin.left, margin.top);
-    canvas.drawTitle('MCC Tree (selected area)');
-    ctx.translate(0, PADDING);
-    this.drawTree(miniTreeMap, false, canvas);
-    ctx.restore();
-
-    // ========= ZOOMED IN AREA =====
-    const zoomedTreeCanvas = new MccTreeCanvas(canvas, ctx);
-    zoomedTreeCanvas.width = drawingWidth / 3;
-    zoomedTreeCanvas.height = drawingHeight;
-
-    ctx.save();
-    ctx.translate(margin.left + miniTreeMap.width + PADDING * 2, margin.top);
-    ctx.translate(0, PADDING);
-    this.drawTree(zoomedTreeCanvas, true, canvas);
-    const { pythia, mrcaIndex, selectedNodes } = this;
-    const hasMRCA = mrcaIndex && mrcaIndex >= 0;
-
-    const displayNodes = [DisplayNode.node1, DisplayNode.node2];
-    for (let i = 0; i < selectedNodes.length; i++) {
-      const nodeIndex = selectedNodes[i];
-      this.drawNodeOnTree(zoomedTreeCanvas, ctx, nodeIndex, getNodeColor(displayNodes[i]));
-    }
-
-    if (hasMRCA) {
-      this.drawNodeOnTree(zoomedTreeCanvas, ctx, mrcaIndex, getNodeColor(DisplayNode.mrca), true);
-    }
-    ctx.restore();
-
-    // ========= SELECTION on MINI TREE =====
-    this.drawMiniMapSelection(canvas, ctx, miniTreeMap, zoomedTreeCanvas);
-
-    const bounds: LegendBounds = {
-      x: miniTreeMap.width + zoomedTreeCanvas.width + PADDING * 3,
-      y: margin.top,
-      width: drawingWidth + PADDING - (miniTreeMap.width + zoomedTreeCanvas.width),
-      height: drawingHeight,
-    };
-    this.drawPdfLegend(canvas, bounds, zoomedTreeCanvas);
-  }
-
-  private drawCanvasOnPdf(canvasID: string, canvas: PdfCanvas, x: number, y: number, maxWidth = 250)
+  // render canvas as png on pdf canvas
+  private renderCanvasOnPdf(canvasID: string, canvas: PdfCanvas, x: number, y: number, maxWidth = 250)
     : { w: number, h: number } {
-    // cheating a bit...use a png for now
     const htmlCanvas = document.querySelector(`#${canvasID}`) as HTMLCanvasElement;
     if (!htmlCanvas) return { w: 0, h: 0 };
     const dataUrl = htmlCanvas.toDataURL("image/png");
@@ -621,26 +379,13 @@ export class MccExporter {
     return { w, h }
   }
 
-  // private drawSubwayChart(canvas: PdfCanvas, ctx: CanvasCtx, x: number, y: number) {
-  //   // cheating a bit...use a png for now
-  //   const subwayCanvas = document.querySelector("#lineages--node-layout--chart-canvas") as HTMLCanvasElement;
-  //   if (!subwayCanvas) return;
-  //   const dataUrl = subwayCanvas.toDataURL("image/png");
-  //   const maxWidth = 250;
-  //   const scale = maxWidth / subwayCanvas.width;
-  //   const w = subwayCanvas.width * scale;
-  //   const h = subwayCanvas.height * scale;
-  //   canvas.doc.addImage(dataUrl, "PNG", x, y, w, h);
-  //   ctx.translate(0, h + PADDING * 3);
-  // }
-
-  private drawMiniMapSelection(
+  private drawMiniMCCSelection(
     canvas: PdfCanvas,
     ctx: Context2d,
     miniTreeMap: MccTreeCanvas,
     zoomedTreeCanvas: MccTreeCanvas
   ): void {
-    const { margin } = pdf_dimensions;
+    const { margin, padding } = pdf_dimensions;
 
     const bbox = zoomedTreeCanvas.getZoomBoundsNormalized();
     const miniArea = miniTreeMap.getTreeArea();
@@ -657,11 +402,11 @@ export class MccExporter {
     //@ts-expect-error GState isn't in the typings
     pdf.setGState(new pdf.GState({ opacity: 0.7 }));
     pdf.setFillColor(255, 255, 255);
-    pdf.rect(margin.left, margin.top + PADDING, miniTreeMap.width, miniTreeMap.height, 'F');
+    pdf.rect(margin.left, margin.top + padding, miniTreeMap.width, miniTreeMap.height, 'F');
     pdf.restoreGraphicsState();
 
     ctx.save();
-    ctx.translate(margin.left, margin.top + PADDING);
+    ctx.translate(margin.left, margin.top + padding);
 
     ctx.save();
     ctx.beginPath();
@@ -674,5 +419,209 @@ export class MccExporter {
     ctx.lineWidth = 1.5;
     ctx.strokeRect(rx, ry, rw, rh);
     ctx.restore();
+  }
+
+
+  // ----- PAGES --------------------------------------------------------------
+
+  private drawMCCPage(canvas: PdfCanvas, ctx: Context2d, drawingWidth: number, drawingHeight: number): void {
+    const { margin, padding } = pdf_dimensions;
+
+    const treeCanvas = new MccTreeCanvas(canvas, ctx);
+    ctx.save();
+    ctx.translate(margin.left, margin.top);
+    canvas.drawTitle('Maximum Clade Credibility Tree');
+    ctx.translate(0, padding);
+
+    treeCanvas.width = drawingWidth / 2;
+    treeCanvas.height = drawingHeight;
+    this.drawTree(treeCanvas, false, canvas);
+
+    const bounds: LegendBounds = {
+      x: treeCanvas.width + padding,
+      y: 0,
+      width: drawingWidth / 2 - padding,
+      height: drawingHeight,
+    };
+
+    this.drawLegend(this.mccConfig, ctx, this.legendColors(treeCanvas), bounds);
+    ctx.restore();
+  }
+
+  private drawMCCZoomPage(canvas: PdfCanvas, ctx: Context2d, drawingWidth: number, drawingHeight: number): void {
+    const { margin, padding } = pdf_dimensions;
+
+    // -------- mini tree ------------------------
+    const miniTreeMap = new MccTreeCanvas(canvas, ctx);
+    miniTreeMap.width = drawingWidth / 5;
+    miniTreeMap.height = drawingHeight / 2;
+
+    ctx.save();
+    ctx.translate(margin.left, margin.top);
+    canvas.drawTitle('MCC Tree (selected area)');
+    ctx.translate(0, padding);
+    this.drawTree(miniTreeMap, false, canvas);
+    ctx.restore();
+
+    // ------ zoom area ------------------------
+    const zoomedTreeCanvas = new MccTreeCanvas(canvas, ctx);
+    zoomedTreeCanvas.width = drawingWidth / 3;
+    zoomedTreeCanvas.height = drawingHeight;
+
+    ctx.save();
+    ctx.translate(margin.left + miniTreeMap.width + padding * 2, margin.top);
+    ctx.translate(0, padding);
+    this.drawTree(zoomedTreeCanvas, true, canvas);
+    const { pythia, mrcaIndex, selectedNodes } = this;
+    const hasMRCA = mrcaIndex && mrcaIndex >= 0;
+
+    const displayNodes = [DisplayNode.node1, DisplayNode.node2];
+    for (let i = 0; i < selectedNodes.length; i++) {
+      const nodeIndex = selectedNodes[i];
+      this.drawNodeOnTree(zoomedTreeCanvas, ctx, nodeIndex, getNodeColor(displayNodes[i]));
+    }
+
+    if (hasMRCA) {
+      this.drawNodeOnTree(zoomedTreeCanvas, ctx, mrcaIndex, getNodeColor(DisplayNode.mrca), true);
+    }
+    ctx.restore();
+
+    // --------- selection box on mini tree ------------
+    this.drawMiniMCCSelection(canvas, ctx, miniTreeMap, zoomedTreeCanvas);
+    const bounds: LegendBounds = {
+      x: miniTreeMap.width + zoomedTreeCanvas.width + padding * 3,
+      y: margin.top,
+      width: drawingWidth + padding - (miniTreeMap.width + zoomedTreeCanvas.width),
+      height: drawingHeight,
+    };
+    this.drawLegend(this.mccConfig, canvas.getContext(), this.legendColors(zoomedTreeCanvas), bounds);
+  }
+
+  private drawSelectedNodePage(canvas: PdfCanvas, ctx: CanvasCtx, drawingWidth: number, drawingHeight: number) {
+    const { margin, height, padding } = pdf_dimensions;
+    ctx.save();
+    ctx.translate(margin.left, margin.top);
+    canvas.drawTitle("Selected Nodes");
+    const { pythia, mrcaIndex, selectedNodes } = this;
+    console.log(`Adding page for ${selectedNodes.length} selected node(s)...`)
+    const hasMRCA = mrcaIndex && mrcaIndex >= 0;
+
+    // ----- left: draw tree and nodes on tree ----------------
+    const treeCanvas = new MccTreeCanvas(canvas, ctx);
+    treeCanvas.width = drawingWidth / 3;
+    treeCanvas.height = drawingHeight;
+    ctx.translate(0, padding);
+    this.drawTree(treeCanvas, false, canvas);
+    const displayNodes = [DisplayNode.node1, DisplayNode.node2];
+    for (let i = 0; i < selectedNodes.length; i++) {
+      const nodeIndex = selectedNodes[i];
+      this.drawNodeOnTree(treeCanvas, ctx, nodeIndex, getNodeColor(displayNodes[i]));
+    }
+
+    if (hasMRCA) {
+      this.drawNodeOnTree(treeCanvas, ctx, mrcaIndex, getNodeColor(DisplayNode.mrca), true);
+    }
+    ctx.restore();
+    ctx.save();
+
+    const mcc = this.mccRef.getMcc();
+    const rootIndex = mcc.getRootIndex();
+    const minDate = mcc.getTimeOf(rootIndex);
+    const maxDate = pythia.maxDate;
+
+    const getTimes = (nodeIndex: number): number[] =>
+      pythia.getNodeTimeDistribution(nodeIndex, mcc);
+
+    const colorA = getNodeColor(DisplayNode.node1);
+    const colorB = getNodeColor(DisplayNode.node2);
+    const colorM = getNodeColor(DisplayNode.mrca);
+
+    const root = new DistributionSeries("Root", getTimes(rootIndex), "root", "rgba(80,80,80,1)");
+    // right column
+    const rightX = margin.left + treeCanvas.width + 300 + padding * 3;
+    const chartW = 280, chartH = 90;
+    const y = margin.top + padding;
+    if (hasMRCA) {
+      const mrca = new DistributionSeries("MRCA", getTimes(mrcaIndex), "mrca", colorM);
+      const nodeA = new DistributionSeries("Node A", getTimes(selectedNodes[0]), "node-a", colorA);
+      const nodeB = new DistributionSeries("Node B", getTimes(selectedNodes[1]), "node-b", colorB);
+      this.drawTimeDistribution(canvas, ctx, [root, mrca, nodeA, nodeB], minDate, maxDate, rightX, y, chartW, chartH);
+    }
+
+    //  ---- center: for each selected node ---------------
+    const midleColumnX = treeCanvas.width + 50 + margin.left;
+    const { h } = this.renderCanvasOnPdf("lineages--node-layout--chart-canvas", canvas, midleColumnX, margin.top + padding);
+    ctx.translate(midleColumnX, margin.top + padding);
+    ctx.translate(0, h + padding * 2);
+
+    const nodeConfidence = this.mccRef.getNodeConfidence();
+    if (hasMRCA) {
+      this.drawSingleNodeInfo(canvas, ctx, treeCanvas, pythia.getMccNodeTips(mrcaIndex), 2, nodeConfidence[mrcaIndex]);
+      ctx.translate(0, padding);
+    }
+    this.drawSingleNodeInfo(canvas, ctx, treeCanvas, pythia.getMccNodeTips(selectedNodes[0]), 0, nodeConfidence[selectedNodes[0]]);
+    ctx.translate(0, padding);
+
+    this.drawSingleNodeInfo(canvas, ctx, treeCanvas, pythia.getMccNodeTips(selectedNodes[1]), 1, nodeConfidence[selectedNodes[1]]);
+    ctx.translate(0, padding);
+
+    const bottomSectionY = height - margin.bottom - (height - margin.top - margin.bottom) / 4 - padding;
+    ctx.restore();
+    ctx.translate(midleColumnX, bottomSectionY);
+    canvas.drawTitle("Mean lineage prevalence over time", 0, 0, PDF_FONT_SIZE.h2);
+
+    const { w: prevalence_w, h: prevalence_h } = this.renderCanvasOnPdf("lineages--prevalence--chart", canvas, midleColumnX, bottomSectionY + padding * 2);
+    // chart axis and labels
+
+    ctx.translate(0, prevalence_h + 30);
+    // dates
+    ctx.fillStyle = "#888";
+    canvas.setFont("MDSystem", "400");
+    canvas.setFontSize(PDF_FONT_SIZE.small);
+    const [zoomMinDate, zoomMaxDate] = treeCanvas.getZoomedDateRange();
+    ctx.fillText(toFullDateString(zoomMinDate), 0, 0); //TODO: start date seems to be different from web, why?
+    const maxDateStr = toFullDateString(zoomMaxDate).trim();
+    const labelW = measureCtxText(ctx, maxDateStr);
+    ctx.fillText(maxDateStr, prevalence_w - labelW / 2, 0);
+
+    // prevalence %
+    ctx.translate(prevalence_w + 4, - prevalence_h);
+    ctx.fillText("100%", 0, -PDF_FONT_SIZE.small / 2);
+    ctx.translate(0, prevalence_h / 2);
+    ctx.fillText("50%", 0, -PDF_FONT_SIZE.small / 2);
+
+    ctx.restore();
+  }
+
+  private async exportPDF(): Promise<void> {
+    const { width, height, margin, padding } = pdf_dimensions;
+    this.canvas = new PdfCanvas(width, height, 'landscape');
+    const ctx = this.canvas.getContext();
+
+    // jspdf does not support .otf files, so we have these home made .ttf conversions
+    await Promise.all([
+      this.canvas.addFont('/assets/fonts/roboto/roboto-bold.ttf', 'Roboto', '700'),
+      this.canvas.addFont('/assets/fonts/roboto/roboto-medium.ttf', 'Roboto', '500'),
+      this.canvas.addFont('/assets/fonts/MDSystemStandard/MDSystem-Bold.ttf', 'MDSystem', '700'),
+      this.canvas.addFont('/assets/fonts/MDSystemStandard/MDSystem-Medium.ttf', 'MDSystem', '500'),
+      this.canvas.addFont('/assets/fonts/MDSystemStandard/MDSystem-Regular.ttf', 'MDSystem', '400'),
+    ]);
+
+    const drawingWidth = width - margin.left - margin.right;
+    const drawingHeight = height - margin.top - margin.bottom - padding;
+
+    this.drawMCCPage(this.canvas, ctx, drawingWidth, drawingHeight);
+
+    if (this.isZoomed) {
+      this.canvas.addPage();
+      this.drawMCCZoomPage(this.canvas, ctx, drawingWidth, drawingHeight);
+    }
+
+    if (this.selectedNodes.length > 0) {
+      this.canvas.addPage();
+      this.drawSelectedNodePage(this.canvas, ctx, drawingWidth, drawingHeight);
+
+    }
+    this.canvas.save(`delphy-${getTimestampString()}.pdf`);
   }
 }
