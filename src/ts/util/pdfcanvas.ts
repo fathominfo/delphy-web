@@ -75,6 +75,33 @@ export class PdfCanvas {
     this.doc.setFontSize(size);
   }
 
+  getTextWidth(text: string): number {
+    return this.doc.getTextWidth(text);
+  }
+
+  addCanvasImage(source: HTMLCanvasElement, x: number, y: number, maxWidth: number): { w: number; h: number } {
+    if (source.width === 0) return { w: 0, h: 0 };
+    const scale = maxWidth / source.width;
+    const w = source.width * scale;
+    const h = source.height * scale;
+    this.doc.addImage(source.toDataURL("image/png"), "PNG", x, y, w, h);
+
+    return { w, h };
+  }
+
+  fillRectWithAlpha(x: number, y: number, w: number, h: number, color: [number, number, number], opacity: number): void {
+    // GState isn't in jsPDF's typings
+    const pdf = this.doc as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+    pdf.saveGraphicsState();
+    try {
+      pdf.setGState(new pdf.GState({ opacity }));
+      pdf.setFillColor(color[0], color[1], color[2]);
+      pdf.rect(x, y, w, h, "F");
+    } finally {
+      pdf.restoreGraphicsState();
+    }
+  }
+
   drawTitle(title: string, x = 0, y = 0, fontSize = 24, fontWeight = 700) {
     this.ctx.fillStyle = UI_COLORS.title;
     this.doc.setFont("MDSystem", `${fontWeight}`);
