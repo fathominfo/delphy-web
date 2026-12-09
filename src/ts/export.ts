@@ -5,10 +5,11 @@ import { Pythia } from "./pythia/pythia";
 import { SharedState } from "./sharedstate";
 import { ColorOption, DisplayNode, getDenseTimelineIndices, getNodeColor, getTimestampString, HI_CONFIDENCE_COLOR, LOW_CONFIDENCE_COLOR } from "./ui/common";
 import { MccConfig } from "./ui/mccconfig";
-import { MccTreeCanvas } from "./ui/mcctreecanvas";
+import { MccTreeCanvas, NodeHighlight, TIP_LABEL_FONT_SIZE } from "./ui/mcctreecanvas";
 import { PdfCanvas } from "./util/pdfcanvas";
 import { toFullDateString } from "./pythia/dates";
-import { DistributionSeries, TimeDistributionCanvas } from "./ui/timedistributioncanvas";
+import { DistributionSeries, TimeDistributionCanvas, margin as timeDistMargin } from "./ui/timedistributioncanvas";
+import { TimeDistribution } from "./ui/timedistribution";
 
 type CanvasCtx = Context2d | CanvasRenderingContext2D;
 
@@ -52,13 +53,20 @@ const PDF_DIMENSIONS = {
 const PNG_SCALE = 3;
 const FONT_FAMILY = "MDSystem";
 
-// Layout of the "selected nodes" page
 const SELECTED_PAGE = {
   middleColumnGap: 50,
   rightColumnGap: 300,
-  distributionChart: { width: 280, height: 90 },
+  distributionChart: { width: 600, height: 80 },
+  separatorColor: "rgb(220,220,220)",
+  chartTitle: "Time distribution and KDE median of selected nodes",
+  infoLineHeight: PDF_FONT_SIZE.body + 6,
+  infoLines: 3, // KDE date, tips, metadata
   prevalenceChartMaxWidth: 250,
+  debugAlignment: false
 };
+
+const NODE_LABELS = ["Node A", "Node B", "MRCA"] as const;
+const NODE_DISPLAY = [DisplayNode.node1, DisplayNode.node2, DisplayNode.mrca] as const;
 
 const PDF_FONTS: ReadonlyArray<[path: string, family: string, weight: string]> = [
   ['/assets/fonts/roboto/roboto-bold.ttf', 'Roboto', '700'],
@@ -120,8 +128,6 @@ export function setupDownload(sharedState: SharedState) {
   });
 }
 
-// ----- Exporter ---------------------------------------------------------------
-
 export class MccExporter {
   private canvas: PdfCanvas | null = null;
   private mccRef!: MccRef;
@@ -164,8 +170,7 @@ export class MccExporter {
     return verticalZoom > 1 || horizontalZoom > 1;
   }
 
-  /** The MRCA node index, or null if there isn't a valid one (0 is a valid index). */
-  private get validMrcaIndex(): number | null {
+  private get mrca(): number | null {
     return this.mrcaIndex !== null && this.mrcaIndex >= 0 ? this.mrcaIndex : null;
   }
 
@@ -330,7 +335,7 @@ export class MccExporter {
   private drawTree(
     treeCanvas: MccTreeCanvas,
     zoom: boolean,
-    pdfCanvas: PdfCanvas | null = null
+    zoomPdfCanvas: PdfCanvas | null = null
   ): void {
     const { mccRef, mccConfig, mcc, pythia } = this;
 
@@ -353,42 +358,65 @@ export class MccExporter {
     const minDate = mcc.getTimeOf(rootIndex);
     const maxDate = pythia.maxDate;
     const timelineIndices = getDenseTimelineIndices(minDate, maxDate);
-    if (pdfCanvas) {
+    if (zoomPdfCanvas) {
       if (zoom) {
-        const ctx = pdfCanvas.getContext();
+        const ctx = zoomPdfCanvas.getContext();
         ctx.beginPath();
         ctx.rect(0, 0, treeCanvas.width * 1.5, treeCanvas.height);
         ctx.clip();
       }
-      treeCanvas.draw(minDate, maxDate, timelineIndices, pdfCanvas);
+      treeCanvas.draw(minDate, maxDate, timelineIndices, zoomPdfCanvas);
     } else {
       treeCanvas.draw(minDate, maxDate, timelineIndices);
     }
   }
 
-  private drawNodeOnTree(treeCanvas: MccTreeCanvas, ctx: CanvasCtx, nodeIndex: number, color: string, mrca = false) {
-    const x = treeCanvas.getZoomX(this.mcc.getTimeOf(nodeIndex)),
-      y = treeCanvas.getZoomY(nodeIndex);
-    const radius = mrca ? 2.5 : 4;
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    ctx.arc(x, y, radius, 0, Math.PI * 2, false);
-    ctx.fillStyle = mrca ? color : "rgb(255,255,255)";
-    ctx.fill();
-    ctx.stroke();
+  private makeHighlight(tree: MccTreeCanvas, nodeIndex: number, slot: 0 | 1 | 2): NodeHighlight {
+    const tips = this.pythia.getMccNodeTips(nodeIndex);
+    return {
+      nodeIndex,
+      color: getNodeColor(NODE_DISPLAY[slot]),
+      label: tips.length === 1 ? `${tree.getTipId(tips[0])}` : NODE_LABELS[slot],
+      isMrca: slot === 2,
+    };
   }
 
-  /** marks the selected nodes and MRCA on a tree */
-  private drawSelectionMarkers(treeCanvas: MccTreeCanvas, ctx: CanvasCtx): void {
-    const displayNodes = [DisplayNode.node1, DisplayNode.node2];
-    this.selectedNodes.slice(0, displayNodes.length).forEach((nodeIndex, i) => {
-      this.drawNodeOnTree(treeCanvas, ctx, nodeIndex, getNodeColor(displayNodes[i]));
-    });
+  private getHighlights(tree: MccTreeCanvas): NodeHighlight[] {
+    const highlights: NodeHighlight[] = [];
+    const mrca = this.mrca;
+    if (mrca !== null) highlights.push(this.makeHighlight(tree, mrca, 2));
+    this.selectedNodes.slice(0, 2).forEach((nodeIndex, i) =>
+      highlights.push(this.makeHighlight(tree, nodeIndex, i as 0 | 1)));
+    return highlights;
+  }
 
-    const mrca = this.validMrcaIndex;
-    if (mrca !== null) {
-      this.drawNodeOnTree(treeCanvas, ctx, mrca, getNodeColor(DisplayNode.mrca), true);
+  // ----- selected node info ---------------------------------------------------
+
+  private getNodeMetadataLabel(_nodeIndex: number, _tips: number[]): string | null {
+    if (this.mccConfig.metadataField === null) return null;
+    return null;
+  }
+
+  /** KDE median */
+  private getKdeMedianDate(nodeIndex: number): string | null {
+    const times = this.pythia.getNodeTimeDistribution(nodeIndex, this.mcc);
+    if (!times || times.length === 0) return null;
+    const distribution = new TimeDistribution(NODE_LABELS[2], times);
+    return toFullDateString(distribution.medianKDE).trim();
+  }
+
+  private drawRichLine(
+    canvas: PdfCanvas,
+    ctx: CanvasCtx,
+    x: number,
+    y: number,
+    runs: ReadonlyArray<[text: string, bold: boolean]>
+  ): void {
+    let cx = x;
+    for (const [text, bold] of runs) {
+      canvas.setFont(FONT_FAMILY, bold ? "700" : "500");
+      ctx.fillText(text, cx, y);
+      cx += canvas.getTextWidth(text);
     }
   }
 
@@ -396,31 +424,47 @@ export class MccExporter {
     canvas: PdfCanvas,
     ctx: CanvasCtx,
     tree: MccTreeCanvas,
-    tips: number[],
+    nodeIndex: number,
     whichNode: 0 | 1 | 2,
     confidence: number
   ) {
-    const displayNodes = [DisplayNode.node1, DisplayNode.node2, DisplayNode.mrca];
-    const labels = ["Node A", "Node B", "MRCA"];
+    const tips = this.pythia.getMccNodeTips(nodeIndex);
+    const nodeColor = getNodeColor(NODE_DISPLAY[whichNode]);
+    const lineH = SELECTED_PAGE.infoLineHeight;
 
-    ctx.fillStyle = getNodeColor(displayNodes[whichNode]);
+    // heading
+    ctx.fillStyle = nodeColor;
     canvas.setFontSize(PDF_FONT_SIZE.h2);
     canvas.setFont(FONT_FAMILY, "700");
-    ctx.fillText(`${labels[whichNode]}   `, 0, 0);
-    ctx.translate(0, PDF_FONT_SIZE.h2);
+    ctx.fillText(NODE_LABELS[whichNode], 0, 0);
 
-    canvas.setFontSize(PDF_FONT_SIZE.h4);
-    const tipInfo = tips.length === 1
-      ? `Tip ${tree.getTipId(tips[0])}`
-      : `${tips.length} tips, `;
-    const tipInfoW = canvas.getTextWidth(tipInfo);
-    ctx.fillText(tipInfo, 0, 0);
+    canvas.setFontSize(PDF_FONT_SIZE.body);
+    let y = PDF_FONT_SIZE.h2 + 4;
 
-    if (tips.length > 1) {
-      canvas.setFont(FONT_FAMILY, "500");
-      ctx.fillText(`monophyletic in ${(confidence * 100).toFixed(2)}% of base trees.`, tipInfoW, 0);
+    // KDE median date
+    const kdeDate = this.getKdeMedianDate(nodeIndex);
+    if (kdeDate) {
+      this.drawRichLine(canvas, ctx, 0, y, [["KDE median date: ", false], [kdeDate, true]]);
+      y += lineH;
     }
-    ctx.translate(0, PDF_FONT_SIZE.h2);
+
+    // tips
+    if (tips.length === 1) {
+      this.drawRichLine(canvas, ctx, 0, y, [["Tip ", false], [`${tree.getTipId(tips[0])}`, true]]);
+    } else {
+      this.drawRichLine(canvas, ctx, 0, y, [
+        [`${tips.length}`, true], [" tips, monophyletic in ", false],
+        [`${(confidence * 100).toFixed(2)}%`, true], [" of base trees", false],
+      ]);
+    }
+    y += lineH;
+
+    // metadata
+    const metadata = this.getNodeMetadataLabel(nodeIndex, tips);
+    if (metadata !== null) {
+      const label = tips.length === 1 ? "Metadata: " : "Estimated metadata: ";
+      this.drawRichLine(canvas, ctx, 0, y, [[label, false], [metadata, true]]);
+    }
   }
 
   private drawTimeDistribution(
@@ -429,17 +473,20 @@ export class MccExporter {
     series: DistributionSeries[],
     minDate: number,
     maxDate: number,
-    x: number, y: number, w: number, h: number
+    plotX: number,
+    y: number,
+    plotW: number,
+    h: number
   ) {
     ctx.save();
-    ctx.translate(x, y);
+    ctx.translate(plotX - 0.5, y);
 
     const timeDistCanvas = new TimeDistributionCanvas(series, minDate, maxDate, canvas, null);
-    timeDistCanvas.setFixedSize(w, h);
+    timeDistCanvas.setFixedSize(plotW + timeDistMargin.right, h);
 
     canvas.setFont(FONT_FAMILY, "400");
     canvas.setFontSize(PDF_FONT_SIZE.small);
-    timeDistCanvas.drawPdf();
+    timeDistCanvas.drawPdf(canvas);
     ctx.restore();
   }
 
@@ -536,7 +583,11 @@ export class MccExporter {
     ctx.translate(margin.left + miniTreeMap.width + padding * 2, margin.top);
     ctx.translate(0, padding);
     this.drawTree(zoomedTreeCanvas, true, canvas);
-    this.drawSelectionMarkers(zoomedTreeCanvas, ctx);
+
+    const [first, second] = zoomedTreeCanvas.verticalTips;
+    const tipsTooClose = first && second &&
+      Math.abs(zoomedTreeCanvas.getZoomY(second.index) - zoomedTreeCanvas.getZoomY(first.index)) <= TIP_LABEL_FONT_SIZE;
+    zoomedTreeCanvas.drawTipLabels(canvas, FONT_FAMILY, this.getHighlights(zoomedTreeCanvas), !tipsTooClose);
     ctx.restore();
 
     // --------- selection box on mini tree ------------
@@ -552,22 +603,9 @@ export class MccExporter {
   }
 
   private drawSelectedNodePage(canvas: PdfCanvas, ctx: Context2d, drawingWidth: number, drawingHeight: number) {
-    const { margin, height, padding } = PDF_DIMENSIONS;
+    const { margin, padding } = PDF_DIMENSIONS;
     const { pythia, selectedNodes } = this;
-    const mrca = this.validMrcaIndex;
-
-    // ----- left: tree with the selected nodes marked ----------------
-    const treeCanvas = new MccTreeCanvas(canvas, ctx);
-    treeCanvas.width = drawingWidth / 3;
-    treeCanvas.height = drawingHeight;
-
-    ctx.save();
-    ctx.translate(margin.left, margin.top);
-    canvas.drawTitle("Selected Nodes");
-    ctx.translate(0, padding);
-    this.drawTree(treeCanvas, false, canvas);
-    this.drawSelectionMarkers(treeCanvas, ctx);
-    ctx.restore();
+    const mrca = this.mrca;
 
     const mcc = this.mccRef.getMcc();
     const rootIndex = mcc.getRootIndex();
@@ -575,71 +613,121 @@ export class MccExporter {
     const maxDate = pythia.maxDate;
     const getTimes = (nodeIndex: number): number[] => pythia.getNodeTimeDistribution(nodeIndex, mcc);
 
-    // ----- right column: time distributions ----------------------
-    const series = [new DistributionSeries("Root", getTimes(rootIndex), "root", "rgba(80,80,80,1)")];
+    // ----- distribution series -----
+    const distSeries = [new DistributionSeries("Root", getTimes(rootIndex), "root", "rgba(80,80,80,1)"),];
     if (mrca !== null) {
-      series.push(new DistributionSeries("MRCA", getTimes(mrca), "mrca", getNodeColor(DisplayNode.mrca)));
+      distSeries.push(new DistributionSeries("MRCA", getTimes(mrca), "mrca", getNodeColor(DisplayNode.mrca)));
     }
-    const nodeSeries: Array<[label: string, id: string, display: DisplayNode]> = [
-      ["Node A", "node-a", DisplayNode.node1],
-      ["Node B", "node-b", DisplayNode.node2],
-    ];
-    selectedNodes.slice(0, nodeSeries.length).forEach((nodeIndex, i) => {
-      const [label, id, display] = nodeSeries[i];
-      series.push(new DistributionSeries(label, getTimes(nodeIndex), id, getNodeColor(display)));
-    });
+    if (selectedNodes[0] !== undefined) {
+      distSeries.push(new DistributionSeries("Node A", getTimes(selectedNodes[0]), "node-a", getNodeColor(DisplayNode.node1)));
+    }
+    if (selectedNodes[1] !== undefined) {
+      distSeries.push(new DistributionSeries("Node B", getTimes(selectedNodes[1]), "node-b", getNodeColor(DisplayNode.node2)));
+    }
+    const showDistribution = distSeries.length > 1;
 
-    if (series.length > 1) {
-      const rightX = margin.left + treeCanvas.width + SELECTED_PAGE.rightColumnGap + padding * 3;
-      const { width: chartW, height: chartH } = SELECTED_PAGE.distributionChart;
-      this.drawTimeDistribution(canvas, ctx, series, minDate, maxDate, rightX, margin.top + padding, chartW, chartH);
+    const chartH = SELECTED_PAGE.distributionChart.height;
+    const reserved = chartH;
+    const treeHeight = drawingHeight - reserved;
+
+    // ----- left: tree with the selected nodes -----
+    const treeOriginX = margin.left;
+    const treeOriginY = margin.top + padding;
+    const treeBottom = treeOriginY + treeHeight;
+
+    const treeCanvas = new MccTreeCanvas(canvas, ctx);
+    treeCanvas.width = SELECTED_PAGE.distributionChart.width;
+    treeCanvas.height = treeHeight;
+
+    ctx.save();
+    ctx.translate(treeOriginX, treeOriginY);
+    this.drawTree(treeCanvas, false, canvas);
+    if (mrca !== null) treeCanvas.highlightNode(ctx, mrca, getNodeColor(DisplayNode.mrca), true);
+    selectedNodes.forEach((nindex, which) => treeCanvas.highlightNode(ctx, nindex, getNodeColor(which === 0 ? DisplayNode.node1 : DisplayNode.node2), false))
+
+    ctx.restore();
+
+    // ----- distribution chart ----------------
+    const infoX = SELECTED_PAGE.distributionChart.width + margin.left + padding * 4;
+
+    if (showDistribution) {
+      const x0 = treeCanvas.getZoomX(minDate);
+      const x1 = treeCanvas.getZoomX(maxDate);
+
+      // faint line between tree and chart
+      ctx.save();
+      ctx.strokeStyle = SELECTED_PAGE.separatorColor;
+      ctx.lineWidth = 0.75;
+      ctx.beginPath();
+      ctx.moveTo(treeOriginX, treeBottom - padding * 4);
+      ctx.lineTo(treeOriginX + SELECTED_PAGE.distributionChart.width, treeBottom - padding * 4);
+      ctx.stroke();
+      ctx.restore();
+
+      this.drawTimeDistribution(canvas, ctx, distSeries, minDate, maxDate,
+        treeOriginX + x0, treeBottom - padding * 2, x1 - x0, chartH);
+
+      canvas.drawTitle(SELECTED_PAGE.chartTitle, infoX, treeBottom - padding * 3, PDF_FONT_SIZE.h3);
+
+      if (SELECTED_PAGE.debugAlignment) {
+        ctx.save();
+        ctx.strokeStyle = "rgb(125, 145, 140)";
+        ctx.lineWidth = 0.5;
+        for (const x of [treeOriginX + x0, treeOriginX + x1]) {
+          ctx.beginPath();
+          ctx.moveTo(x, treeOriginY);
+          ctx.lineTo(x, treeBottom + chartH);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
     }
 
-    // ----- middle column: node layout chart + per-node info ----------
-    const middleColumnX = treeCanvas.width + SELECTED_PAGE.middleColumnGap + margin.left;
+    // ----- node info -----
+    ctx.save();
     const nodeConfidence = this.mccRef.getNodeConfidence();
+    const blockHeight = PDF_FONT_SIZE.h2 + 4 + SELECTED_PAGE.infoLineHeight * SELECTED_PAGE.infoLines;
+    const blockStep = blockHeight + padding * 2; // block height + spacing
+    const topGap = margin.top + padding * 2;
 
-    ctx.save();
-    const { h } = this.renderDomCanvasOnPdf("lineages--node-layout--chart-canvas", canvas, middleColumnX, margin.top + padding);
-    ctx.translate(middleColumnX, margin.top + padding);
-    ctx.translate(0, h + padding * 2);
+    canvas.drawTitle("Selected Nodes", infoX, topGap);
+    const entries: Array<[index: number, which: 0 | 1 | 2]> = [];
+    if (mrca !== null) entries.push([mrca, 2]);
+    selectedNodes.slice(0, 2).forEach((nodeIndex, i) => entries.push([nodeIndex, i as 0 | 1]));
 
-    if (mrca !== null) {
-      this.drawSingleNodeInfo(canvas, ctx, treeCanvas, pythia.getMccNodeTips(mrca), 2, nodeConfidence[mrca]);
-      ctx.translate(0, padding);
-    }
-    selectedNodes.slice(0, 2).forEach((nodeIndex, i) => {
-      this.drawSingleNodeInfo(canvas, ctx, treeCanvas, pythia.getMccNodeTips(nodeIndex), i as 0 | 1, nodeConfidence[nodeIndex]);
-      ctx.translate(0, padding);
+    entries.forEach(([index, which], row) => {
+      ctx.save();
+      ctx.textBaseline = "top";
+      ctx.translate(infoX, topGap + (row + 1) * blockStep);
+      this.drawSingleNodeInfo(canvas, ctx, treeCanvas, index, which, nodeConfidence[index]);
+      ctx.restore();
     });
     ctx.restore();
 
-    // ----- middle column, bottom: prevalence chart -------------------
-    const bottomSectionY = height - margin.bottom - (height - margin.top - margin.bottom) / 4 - padding;
-    ctx.save();
-    ctx.translate(middleColumnX, bottomSectionY);
-    canvas.drawTitle("Mean lineage prevalence over time", 0, 0, PDF_FONT_SIZE.h2);
+    // ----- lineage prevalence chart -----
+    // const bottomSectionY = height - margin.bottom - (height - margin.top - margin.bottom) / 4 - padding;
+    // ctx.save();
+    // ctx.translate(middleColumnX, bottomSectionY);
+    // canvas.drawTitle("Mean lineage prevalence over time", 0, 0, PDF_FONT_SIZE.h2);
 
-    const { w: prevalenceW, h: prevalenceH } =
-      this.renderDomCanvasOnPdf("lineages--prevalence--chart", canvas, middleColumnX, bottomSectionY + padding * 2);
+    // const { w: prevalenceW, h: prevalenceH } =
+    //   this.renderDomCanvasOnPdf("lineages--prevalence--chart", canvas, middleColumnX, bottomSectionY + padding * 2);
 
-    // date labels under the chart
-    ctx.translate(0, prevalenceH + 30);
-    ctx.fillStyle = "#888";
-    canvas.setFont(FONT_FAMILY, "400");
-    canvas.setFontSize(PDF_FONT_SIZE.small);
-    const [zoomMinDate, zoomMaxDate] = treeCanvas.getZoomedDateRange();
-    ctx.fillText(toFullDateString(zoomMinDate), 0, 0); //TODO: start date seems to be different from web, why?
-    const maxDateStr = toFullDateString(zoomMaxDate).trim();
-    const labelW = measureCtxText(ctx, maxDateStr);
-    ctx.fillText(maxDateStr, prevalenceW - labelW / 2, 0);
+    // ctx.translate(0, prevalenceH + 30);
+    // ctx.fillStyle = "#888";
+    // canvas.setFont(FONT_FAMILY, "400");
+    // canvas.setFontSize(PDF_FONT_SIZE.small);
+    // const [zoomMinDate, zoomMaxDate] = treeCanvas.getZoomedDateRange();
+    // ctx.fillText(toFullDateString(zoomMinDate), 0, 0);
+    // const maxDateStr = toFullDateString(zoomMaxDate).trim();
+    // const labelW = measureCtxText(ctx, maxDateStr);
+    // ctx.fillText(maxDateStr, prevalenceW - labelW / 2, 0);
 
-    // prevalence % labels
-    ctx.translate(prevalenceW + 4, -prevalenceH);
-    ctx.fillText("100%", 0, -PDF_FONT_SIZE.small / 2);
-    ctx.translate(0, prevalenceH / 2);
-    ctx.fillText("50%", 0, -PDF_FONT_SIZE.small / 2);
-    ctx.restore();
+    // ctx.translate(prevalenceW + 4, -prevalenceH);
+    // ctx.fillText("100%", 0, -PDF_FONT_SIZE.small / 2);
+    // ctx.translate(0, prevalenceH / 2);
+    // ctx.fillText("50%", 0, -PDF_FONT_SIZE.small / 2);
+    // ctx.restore();
   }
 
   private async exportPDF(): Promise<void> {

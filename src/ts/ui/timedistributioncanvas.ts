@@ -3,7 +3,7 @@ import { PdfCanvas } from '../util/pdfcanvas';
 import {CHART_TEXT_FONT, UNSET, constrain, getPercentLabel, measureText, resizeCanvas} from './common';
 import { TimeDistribution } from './timedistribution';
 
-const margin = {
+export const margin = {
   top: 5,
   right: 10,
   bottom: 0,
@@ -150,12 +150,7 @@ export class TimeDistributionCanvas {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
     ctx.font = CHART_TEXT_FONT;
-    ctx.globalAlpha = 0.8;
-
-    const textW = measureText(ctx, label).width;
-    ctx.fillText(label, constrain(x, textW / 2, width - textW / 2), labelY);
-
-    ctx.globalAlpha = 0.4;
+    ctx.fillText(label, x, labelY);
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(x, xheight);
@@ -168,7 +163,7 @@ export class TimeDistributionCanvas {
     this.endIndex = Math.floor(zoomMaxDate - this.minDate);
   }
 
-  drawDistribution(ds: DistributionSeries) {
+  drawDistribution(ds: DistributionSeries, canvas?: PdfCanvas) {
     const {ctx, drawWidth, xheight, allSeriesBandMax} = this;
     // const {ctx, width, xheight} = this;
     const {distribution, color} = ds;
@@ -185,7 +180,11 @@ export class TimeDistributionCanvas {
     }
     ctx.fillStyle = color;
     ctx.strokeStyle = "none";
-    this.setAlpha(ds);
+    if (canvas) {
+      this.setPdfAlpha(canvas);
+    } else {
+      this.setAlpha(ds);
+    }
     ctx.beginPath();
     let t = startDate,
       x = this.xFor(t, drawWidth),
@@ -253,6 +252,12 @@ export class TimeDistributionCanvas {
       }
     }
     this.ctx.globalAlpha = alpha;
+  }
+
+  setPdfAlpha(canvas: PdfCanvas) {
+    const pdf = canvas.doc as any;
+    pdf.saveGraphicsState();
+    pdf.setGState(new pdf.GState({ opacity: 0.2 }));
   }
 
   labelMedian(ds: DistributionSeries) {
@@ -444,20 +449,17 @@ export class TimeDistributionCanvas {
     });
   }
 
-  drawPdf(): void {
+  drawPdf(canvas: PdfCanvas): void {
     const { series } = this;
     this.drawBaseline();
     series.forEach((ds, i) => {
       const distribution = ds.distribution;
-
       if (distribution.range > 0) {
-        this.drawDistribution(ds);
-      } else {
-        this.drawCertainty(ds);
+        this.drawDistribution(ds, canvas);
+        canvas.doc.restoreGraphicsState();
       }
-
       this.labelMedianStatic(ds, i);
-    });
+    })
   }
 
   draw(): void {

@@ -2,7 +2,9 @@ import {Tree, PhyloTree, Mutation, SummaryTree} from '../pythia/delphy_api';
 import {TreeCanvas} from './treecanvas';
 import {HI_CONFIDENCE_COLOR, LOW_CONFIDENCE_COLOR,
   YSpacing, ColorOption, BRANCH_WEIGHT,
-  CONFIDENCE_DEFAULT} from './common';
+  CONFIDENCE_DEFAULT,
+  DisplayNode,
+  getNodeColor} from './common';
 import {MccConfig} from "./mccconfig";
 import { isTip } from '../util/treeutils';
 import { PdfCanvas } from '../util/pdfcanvas';
@@ -24,8 +26,24 @@ class TipInfo {
 
 type OptionCount = {[name: string]: number};
 
+export type NodeHighlight = {
+  nodeIndex: number;
+  color: string;
+  label?: string;
+  isMrca?: boolean;
+};
+
+export type HighlightLabelOptions = {
+  pdf: PdfCanvas;
+  fontFamily: string;
+  fontSize?: number;
+};
+
+const HIGHLIGHT_RADIUS = 4;
+const HIGHLIGHT_MRCA_RADIUS = 3;
+
 const FADE_OPACITY = 0.3;
-const TIP_LABEL_FONT_SIZE = 12;
+export const TIP_LABEL_FONT_SIZE = 12;
 const TIP_MARKER_RADIUS = 3;
 const TIP_LABEL_OFFSET_X = 7;
 
@@ -94,11 +112,6 @@ export class MccTreeCanvas extends TreeCanvas {
     super.draw(earliest, latest, dates, pdf);
     if (!pdf) return;
     this.sortTips();
-    const [first, second] = this.verticalTips;
-    const tooclose = first && second && Math.abs(this.getZoomY(second.index) - this.getZoomY(first.index)) <= TIP_LABEL_FONT_SIZE ;
-    if (!tooclose) {
-      this.drawTipLabels(pdf);
-    }
   }
 
   insideZoomBounds(index: number): boolean {
@@ -132,39 +145,73 @@ export class MccTreeCanvas extends TreeCanvas {
     return tree.getBaseTree(0).getNameOf(nodeIndex).split('|')[0];
   }
 
-  drawTipLabels(pdf: PdfCanvas): void {
-    const isZoomed = this.horizontalZoom > 1 || this.verticalZoom > 1;
-    if (!isZoomed) return;
 
+  highlightNode(ctx: Context2d | CanvasRenderingContext2D, nodeIndex: number, color: string, mrca = false) {
+    const x = this.getZoomX(this.nodeTimes[nodeIndex]),
+      y = this.getZoomY(nodeIndex);
+    const radius = mrca ? 2.5 : 4;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(x, y, radius, 0, Math.PI * 2, false);
+    ctx.fillStyle = mrca ? color : "rgb(255,255,255)";
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  drawTipLabels(pdf: PdfCanvas, fontFamily: string, highlights: NodeHighlight[] = [], showTips = true): void {
     const { ctx } = this;
-    const nodeCount = this.nodeYs.length;
+    const highlighted = new Set(highlights.map(h => h.nodeIndex));
 
-    pdf.setFontSize(TIP_LABEL_FONT_SIZE);
     ctx.save();
     ctx.textAlign = "left";
-    ctx.fillStyle = this.tipColor;
 
-    for (let i = 0; i < nodeCount; i++) {
-      const isTipNode = this.nodeChildren[i].length === 0;
-      if (!isTipNode || !this.insideZoomBounds(i)) continue;
-      const x = this.getZoomX(this.nodeTimes[i]);
-      const y = this.getZoomY(i);
+    // ----- tips -----
+    if (showTips) {
+      pdf.setFont(fontFamily, "400");
+      pdf.setFontSize(TIP_LABEL_FONT_SIZE);
+      for (let i = 0; i < this.nodeYs.length; i++) {
+        if (this.nodeChildren[i].length !== 0) continue;
+        if (highlighted.has(i) || !this.insideZoomBounds(i)) continue;
+        const x = this.getZoomX(this.nodeTimes[i]);
+        const y = this.getZoomY(i);
 
-      // dot
-      if (this.metadataNodeValues.length === 0) ctx.fillStyle = HI_CONFIDENCE_COLOR;
-      else this.setNodeColor(i, ctx);
-      ctx.beginPath();
-      ctx.moveTo(x + TIP_MARKER_RADIUS, y);
-      ctx.arc(x, y, TIP_MARKER_RADIUS, 0, 2 * Math.PI, false);
-      ctx.fill();
+        if (this.metadataNodeValues.length === 0) ctx.fillStyle = HI_CONFIDENCE_COLOR;
+        else this.setNodeColor(i, ctx);
+        ctx.beginPath();
+        ctx.moveTo(x + TIP_MARKER_RADIUS, y);
+        ctx.arc(x, y, TIP_MARKER_RADIUS, 0, 2 * Math.PI, false);
+        ctx.fill();
 
-      // label
-      const label = `${this.getTipId(i)} (${toDateString(this.nodeTimes[i])})`;
-      if (label) {
-        ctx.fillText(label, x + TIP_LABEL_OFFSET_X, y + TIP_LABEL_FONT_SIZE / 3);
+        ctx.fillStyle = this.nodeColors[i];
+        ctx.fillText(`${this.getTipId(i)} (${toDateString(this.nodeTimes[i])})`,
+          x + TIP_LABEL_OFFSET_X, y + TIP_LABEL_FONT_SIZE / 3);
       }
     }
 
+    // ----- selected nodes -----
+    pdf.setFont(fontFamily, "700");
+    pdf.setFontSize(TIP_LABEL_FONT_SIZE);
+    for (const h of highlights) {
+      if (!this.insideZoomBounds(h.nodeIndex)) continue;
+      const x = this.getZoomX(this.nodeTimes[h.nodeIndex]);
+      const y = this.getZoomY(h.nodeIndex);
+      const radius = h.isMrca ? HIGHLIGHT_MRCA_RADIUS : HIGHLIGHT_RADIUS;
+
+      ctx.beginPath();
+      ctx.arc(x, y, radius, 0, 2 * Math.PI, false);
+      ctx.fillStyle = h.isMrca ? h.color : "rgb(255,255,255)";
+      ctx.strokeStyle = h.color;
+      ctx.lineWidth = 2.5;
+      ctx.fill();
+      ctx.stroke();
+      if (h.label) {
+        const lx = x + radius + TIP_LABEL_OFFSET_X;
+        ctx.textBaseline = "middle";
+        ctx.fillStyle = h.color;
+        ctx.fillText(`${h.label} (${toDateString(this.nodeTimes[h.nodeIndex])})`, lx, y);
+      }
+    }
     ctx.restore();
   }
 
