@@ -91,7 +91,27 @@ export function setupDownload(sharedState: SharedState) {
   const downloadBtn = document.querySelector(".nav-download-button") as HTMLButtonElement;
   const downloadMenu = document.querySelector(".mcc-download-menu") as HTMLDivElement;
   const form = document.querySelector("#mcc-download-form") as HTMLFormElement;
-  const submitBtn = form.querySelector('[type="submit"]') as HTMLButtonElement | null;
+  const submitBtn = form.querySelector('[type="submit"]') as HTMLButtonElement;
+  const newickInput = form.querySelector("#export-newick-radio") as HTMLInputElement;
+  const colorBranches = form.querySelector("#color-branches") as HTMLFieldSetElement;
+  const branchWidthInput = form.querySelector("#branch-stroke-width") as HTMLInputElement;
+
+  const setBranchOptionsDisabled = (disabled: boolean) => {
+    // color radios and their labels
+    colorBranches.querySelectorAll("input").forEach(el => { el.disabled = disabled; });
+    colorBranches.querySelectorAll("label").forEach(el => {
+      el.classList.toggle("disabled", disabled);
+    });
+
+    branchWidthInput.disabled = disabled;
+    const wrapper = branchWidthInput.closest(".export-options-checkbox");
+    wrapper?.classList.toggle("disabled", disabled);
+    wrapper?.querySelectorAll("label").forEach(el => {
+      el.classList.toggle("disabled", disabled);
+    });
+  };
+
+  const syncBranchOptions = () => setBranchOptionsDisabled(newickInput.checked);
 
   downloadBtn.addEventListener("click", () => {
     const hasMetadata = !!sharedState.mccConfig.metadataField;
@@ -109,8 +129,13 @@ export function setupDownload(sharedState: SharedState) {
     if (downloadMenu.contains(target) || downloadBtn.contains(target)) return;
     downloadMenu.classList.remove("expanded");
     downloadBtn.classList.remove("active");
-
   });
+
+  form.querySelectorAll<HTMLInputElement>('input[name="export-format"]').forEach(radio => {
+    radio.addEventListener("change", syncBranchOptions);
+  });
+
+  syncBranchOptions();
 
   let exporting = false;
   form.addEventListener("submit", async (event) => {
@@ -118,7 +143,7 @@ export function setupDownload(sharedState: SharedState) {
     if (exporting) return;
 
     const formData = new FormData(form);
-    const format: ExportFormat = (formData.get("export-format") ?? "pdf")as ExportFormat;
+    const format: ExportFormat = (formData.get("export-format") ?? "pdf") as ExportFormat;
     const colorInput = formData.get("branch-color");
     const options: ExportOptions = {
       colorOption: colorInput === "metadata" || colorInput === "credibility" ? colorInput : "none",
@@ -126,14 +151,14 @@ export function setupDownload(sharedState: SharedState) {
     };
 
     exporting = true;
-    if (submitBtn) submitBtn.disabled = true;
+    submitBtn.disabled = true;
     try {
       await new MccExporter(options).export(format, sharedState);
     } catch (err) {
       console.error("Export failed: ", err);
     } finally {
       exporting = false;
-      if (submitBtn) submitBtn.disabled = false;
+      submitBtn.disabled = false;
     }
   });
 }
