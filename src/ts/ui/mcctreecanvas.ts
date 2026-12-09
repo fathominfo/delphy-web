@@ -2,15 +2,15 @@ import {Tree, PhyloTree, Mutation, SummaryTree} from '../pythia/delphy_api';
 import {TreeCanvas} from './treecanvas';
 import {HI_CONFIDENCE_COLOR, LOW_CONFIDENCE_COLOR,
   YSpacing, ColorOption, BRANCH_WEIGHT,
-  CONFIDENCE_DEFAULT,
-  DisplayNode,
-  getNodeColor} from './common';
+  CONFIDENCE_DEFAULT
+} from './common';
 import {MccConfig} from "./mccconfig";
 import { isTip } from '../util/treeutils';
 import { PdfCanvas } from '../util/pdfcanvas';
 import { Context2d } from "jspdf";
 import { DateLabel } from './datelabel';
-import { toDateString } from '../pythia/dates';
+import { toDateString, toFullDateString } from '../pythia/dates';
+import { PDF_FONT_SIZE } from '../export';
 const GENETIC_DISTANCE_MIN_DIST = 1;
 
 class TipInfo {
@@ -40,10 +40,8 @@ export type HighlightLabelOptions = {
 };
 
 const HIGHLIGHT_RADIUS = 4;
-const HIGHLIGHT_MRCA_RADIUS = 3;
 
 const FADE_OPACITY = 0.3;
-export const TIP_LABEL_FONT_SIZE = 12;
 const TIP_MARKER_RADIUS = 3;
 const TIP_LABEL_OFFSET_X = 7;
 
@@ -149,11 +147,10 @@ export class MccTreeCanvas extends TreeCanvas {
   highlightNode(ctx: Context2d | CanvasRenderingContext2D, nodeIndex: number, color: string, mrca = false) {
     const x = this.getZoomX(this.nodeTimes[nodeIndex]),
       y = this.getZoomY(nodeIndex);
-    const radius = mrca ? 2.5 : 4;
     ctx.strokeStyle = color;
     ctx.lineWidth = 2.5;
     ctx.beginPath();
-    ctx.arc(x, y, radius, 0, Math.PI * 2, false);
+    ctx.arc(x, y, HIGHLIGHT_RADIUS, 0, Math.PI * 2, false);
     ctx.fillStyle = mrca ? color : "rgb(255,255,255)";
     ctx.fill();
     ctx.stroke();
@@ -169,7 +166,7 @@ export class MccTreeCanvas extends TreeCanvas {
     // ----- tips -----
     if (showTips) {
       pdf.setFont(fontFamily, "400");
-      pdf.setFontSize(TIP_LABEL_FONT_SIZE);
+      pdf.setFontSize(PDF_FONT_SIZE.small);
       for (let i = 0; i < this.nodeYs.length; i++) {
         if (this.nodeChildren[i].length !== 0) continue;
         if (highlighted.has(i) || !this.insideZoomBounds(i)) continue;
@@ -184,29 +181,28 @@ export class MccTreeCanvas extends TreeCanvas {
         ctx.fill();
 
         ctx.fillStyle = this.nodeColors[i];
-        ctx.fillText(`${this.getTipId(i)} (${toDateString(this.nodeTimes[i])})`,
-          x + TIP_LABEL_OFFSET_X, y + TIP_LABEL_FONT_SIZE / 3);
+        ctx.fillText(`${this.getTipId(i)} (${toFullDateString(this.nodeTimes[i])})`,
+          x + TIP_LABEL_OFFSET_X, y + PDF_FONT_SIZE.body / 3);
       }
     }
 
     // ----- selected nodes -----
     pdf.setFont(fontFamily, "700");
-    pdf.setFontSize(TIP_LABEL_FONT_SIZE);
+    pdf.setFontSize(PDF_FONT_SIZE.body);
     for (const h of highlights) {
       if (!this.insideZoomBounds(h.nodeIndex)) continue;
       const x = this.getZoomX(this.nodeTimes[h.nodeIndex]);
       const y = this.getZoomY(h.nodeIndex);
-      const radius = h.isMrca ? HIGHLIGHT_MRCA_RADIUS : HIGHLIGHT_RADIUS;
 
       ctx.beginPath();
-      ctx.arc(x, y, radius, 0, 2 * Math.PI, false);
+      ctx.arc(x, y, HIGHLIGHT_RADIUS, 0, 2 * Math.PI, false);
       ctx.fillStyle = h.isMrca ? h.color : "rgb(255,255,255)";
       ctx.strokeStyle = h.color;
       ctx.lineWidth = 2.5;
       ctx.fill();
       ctx.stroke();
       if (h.label) {
-        const lx = x + radius + TIP_LABEL_OFFSET_X;
+        const lx = x + HIGHLIGHT_RADIUS + TIP_LABEL_OFFSET_X;
         ctx.textBaseline = "middle";
         ctx.fillStyle = h.color;
         ctx.fillText(`${h.label} (${toDateString(this.nodeTimes[h.nodeIndex])})`, lx, y);

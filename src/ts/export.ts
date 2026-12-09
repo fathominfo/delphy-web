@@ -5,7 +5,7 @@ import { Pythia } from "./pythia/pythia";
 import { SharedState } from "./sharedstate";
 import { ColorOption, DisplayNode, getDenseTimelineIndices, getNodeColor, getTimestampString, HI_CONFIDENCE_COLOR, LOW_CONFIDENCE_COLOR } from "./ui/common";
 import { MccConfig } from "./ui/mccconfig";
-import { MccTreeCanvas, NodeHighlight, TIP_LABEL_FONT_SIZE } from "./ui/mcctreecanvas";
+import { MccTreeCanvas, NodeHighlight } from "./ui/mcctreecanvas";
 import { PdfCanvas } from "./util/pdfcanvas";
 import { toFullDateString } from "./pythia/dates";
 import { DistributionSeries, TimeDistributionCanvas, margin as timeDistMargin } from "./ui/timedistributioncanvas";
@@ -29,12 +29,11 @@ type LegendBounds = {
   height: number;
 }
 
-const PDF_FONT_SIZE = {
+export const PDF_FONT_SIZE = {
   h1: 24,
   h2: 20,
   h3: 18,
-  h4: 16,
-  body: 14,
+  body: 16,
   small: 12
 };
 
@@ -140,6 +139,10 @@ export class MccExporter {
     this.options = options;
   }
 
+  private get mrca(): number | null {
+    return this.mrcaIndex !== null && this.mrcaIndex >= 0 ? this.mrcaIndex : null;
+  }
+
   async export(format: ExportFormat, sharedState: SharedState): Promise<void> {
     this.pythia = sharedState.pythia;
     this.mccConfig = sharedState.mccConfig;
@@ -166,10 +169,6 @@ export class MccExporter {
   private get isZoomed(): boolean {
     const { verticalZoom, horizontalZoom } = this.mccConfig;
     return verticalZoom > 1 || horizontalZoom > 1;
-  }
-
-  private get mrca(): number | null {
-    return this.mrcaIndex !== null && this.mrcaIndex >= 0 ? this.mrcaIndex : null;
   }
 
   private resolveColorOption(): ColorOption {
@@ -403,21 +402,6 @@ export class MccExporter {
     return toFullDateString(distribution.medianKDE).trim();
   }
 
-  private drawRichLine(
-    canvas: PdfCanvas,
-    ctx: CanvasCtx,
-    x: number,
-    y: number,
-    runs: ReadonlyArray<[text: string, bold: boolean]>
-  ): void {
-    let cx = x;
-    for (const [text, bold] of runs) {
-      canvas.setFont(FONT_FAMILY, bold ? "700" : "500");
-      ctx.fillText(text, cx, y);
-      cx += canvas.getTextWidth(text);
-    }
-  }
-
   private drawSingleNodeInfo(
     canvas: PdfCanvas,
     ctx: CanvasCtx,
@@ -426,11 +410,29 @@ export class MccExporter {
     whichNode: 0 | 1 | 2,
     confidence: number
   ) {
+    const drawLine = (x: number, y: number, runs: Array<[text: string, bold: boolean]>): void => {
+      let cx = x;
+      for (const [text, bold] of runs) {
+        canvas.setFont(FONT_FAMILY, bold ? "700" : "500");
+        ctx.fillText(text, cx, y);
+        cx += canvas.getTextWidth(text);
+      }
+    }
     const tips = this.pythia.getMccNodeTips(nodeIndex);
     const nodeColor = getNodeColor(NODE_DISPLAY[whichNode]);
     const lineH = SELECTED_PAGE.infoLineHeight;
 
     // heading
+    ctx.beginPath();
+    const isMrca = whichNode === 2 ? true : false;
+    ctx.arc(0, PDF_FONT_SIZE.h2 / 2 - 2, 4, 0, 2 * Math.PI, isMrca);
+    ctx.fillStyle = isMrca ? nodeColor : "rgb(255,255,255)";
+    ctx.strokeStyle = nodeColor;
+    ctx.lineWidth = 2.5;
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.translate(12, 0);
     ctx.fillStyle = nodeColor;
     canvas.setFontSize(PDF_FONT_SIZE.h2);
     canvas.setFont(FONT_FAMILY, "700");
@@ -439,30 +441,31 @@ export class MccExporter {
     canvas.setFontSize(PDF_FONT_SIZE.body);
     let y = PDF_FONT_SIZE.h2 + 4;
 
-    // KDE median date
-    const kdeDate = this.getKdeMedianDate(nodeIndex);
-    if (kdeDate) {
-      this.drawRichLine(canvas, ctx, 0, y, [["KDE median date: ", false], [kdeDate, true]]);
-      y += lineH;
-    }
-
     // tips
     if (tips.length === 1) {
-      this.drawRichLine(canvas, ctx, 0, y, [["Tip ", false], [`${tree.getTipId(tips[0])}`, true]]);
+      drawLine(0, y, [["Tip ", false], [`${tree.getTipId(tips[0])}`, true]]);
     } else {
-      this.drawRichLine(canvas, ctx, 0, y, [
+      drawLine(0, y, [
         [`${tips.length}`, true], [" tips, monophyletic in ", false],
         [`${(confidence * 100).toFixed(2)}%`, true], [" of base trees", false],
       ]);
     }
     y += lineH;
 
+    // KDE median date
+    const kdeDate = this.getKdeMedianDate(nodeIndex);
+    if (kdeDate) {
+      drawLine(0, y, [["Time distribution median: ", false], [kdeDate, true]]);
+      y += lineH;
+    }
+
     // metadata
-    const metadata = this.getNodeMetadataLabel(nodeIndex, tips);
+    const metadata = this.mccConfig.metadataField === null ? null : tree.metadataNodeValues;
     if (metadata !== null) {
       const label = tips.length === 1 ? "Metadata: " : "Estimated metadata: ";
-      this.drawRichLine(canvas, ctx, 0, y, [[label, false], [metadata, true]]);
+      drawLine(0, y, [[label, false], [metadata[nodeIndex], true]]);
     }
+    ctx.restore();
   }
 
   private drawTimeDistribution(
@@ -488,12 +491,12 @@ export class MccExporter {
     ctx.restore();
   }
 
-  private renderDomCanvasOnPdf(canvasID: string, canvas: PdfCanvas, x: number, y: number, maxWidth = SELECTED_PAGE.prevalenceChartMaxWidth)
-    : { w: number, h: number } {
-    const htmlCanvas = document.querySelector(`#${canvasID}`) as HTMLCanvasElement | null;
-    if (!htmlCanvas) return { w: 0, h: 0 };
-    return canvas.addCanvasImage(htmlCanvas, x, y, maxWidth);
-  }
+  // private renderDomCanvasOnPdf(canvasID: string, canvas: PdfCanvas, x: number, y: number, maxWidth = SELECTED_PAGE.prevalenceChartMaxWidth)
+  //   : { w: number, h: number } {
+  //   const htmlCanvas = document.querySelector(`#${canvasID}`) as HTMLCanvasElement | null;
+  //   if (!htmlCanvas) return { w: 0, h: 0 };
+  //   return canvas.addCanvasImage(htmlCanvas, x, y, maxWidth);
+  // }
 
   private drawMiniMCCSelection(
     canvas: PdfCanvas,
@@ -567,7 +570,7 @@ export class MccExporter {
 
     ctx.save();
     ctx.translate(margin.left, margin.top);
-    canvas.drawTitle('MCC Tree (selected area)');
+    canvas.drawTitle(`Selected area ${this.selectedNodes.length > 0 ? "and nodes " : ""}of MCC tree`);
     ctx.translate(0, padding);
     this.drawTree(miniTreeMap, false, canvas);
     ctx.restore();
@@ -584,7 +587,7 @@ export class MccExporter {
 
     const [first, second] = zoomedTreeCanvas.verticalTips;
     const tipsTooClose = first && second &&
-      Math.abs(zoomedTreeCanvas.getZoomY(second.index) - zoomedTreeCanvas.getZoomY(first.index)) <= TIP_LABEL_FONT_SIZE;
+      Math.abs(zoomedTreeCanvas.getZoomY(second.index) - zoomedTreeCanvas.getZoomY(first.index)) <= PDF_FONT_SIZE.small;
     zoomedTreeCanvas.drawTipLabels(canvas, FONT_FAMILY, this.getHighlights(zoomedTreeCanvas), !tipsTooClose);
     ctx.restore();
 
@@ -743,15 +746,15 @@ export class MccExporter {
 
       this.drawMCCPage(canvas, ctx, drawingWidth, drawingHeight);
 
+      if (this.selectedNodes.length > 0) {
+        canvas.addPage();
+        this.drawSelectedNodePage(canvas, ctx, drawingWidth, drawingHeight);
+      }
       if (this.isZoomed) {
         canvas.addPage();
         this.drawMCCZoomPage(canvas, ctx, drawingWidth, drawingHeight);
       }
 
-      if (this.selectedNodes.length > 0) {
-        canvas.addPage();
-        this.drawSelectedNodePage(canvas, ctx, drawingWidth, drawingHeight);
-      }
       canvas.save(`delphy-${getTimestampString()}.pdf`);
     } finally {
       this.canvas = null;

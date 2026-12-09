@@ -75,9 +75,20 @@ export class PdfCanvas {
     this.doc.setFontSize(size);
   }
 
+  setAlpha(opacity: number) {
+    const pdf = this.doc as any;
+    pdf.saveGraphicsState();
+    pdf.setGState(new pdf.GState({ opacity }));
+  }
+
+  restoreAlpha(){
+    this.doc.restoreGraphicsState();
+  }
+
   getTextWidth(text: string): number {
     return this.doc.getTextWidth(text);
   }
+
 
   addCanvasImage(source: HTMLCanvasElement, x: number, y: number, maxWidth: number): { w: number; h: number } {
     if (source.width === 0) return { w: 0, h: 0 };

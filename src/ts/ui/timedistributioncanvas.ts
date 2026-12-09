@@ -1,6 +1,6 @@
 import {MONTHS_SHORT, toDateString, toDateTokens, toFullDateString} from '../pythia/dates';
 import { PdfCanvas } from '../util/pdfcanvas';
-import {CHART_TEXT_FONT, UNSET, constrain, getNiceDateInterval, getPercentLabel, measureText, resizeCanvas} from './common';
+import {CHART_TEXT_FONT, CHART_TEXT_SIZE, UNSET, constrain, getNiceDateInterval, getPercentLabel, measureText, resizeCanvas} from './common';
 import { TimeDistribution } from './timedistribution';
 
 export const margin = {
@@ -181,7 +181,7 @@ export class TimeDistributionCanvas {
     ctx.fillStyle = color;
     ctx.strokeStyle = "none";
     if (canvas) {
-      this.setPdfAlpha(canvas);
+      canvas.setAlpha(0.2);
     } else {
       this.setAlpha(ds);
     }
@@ -252,12 +252,6 @@ export class TimeDistributionCanvas {
       }
     }
     this.ctx.globalAlpha = alpha;
-  }
-
-  setPdfAlpha(canvas: PdfCanvas) {
-    const pdf = canvas.doc as any;
-    pdf.saveGraphicsState();
-    pdf.setGState(new pdf.GState({ opacity: 0.2 }));
   }
 
   labelMedian(ds: DistributionSeries) {
@@ -451,7 +445,9 @@ export class TimeDistributionCanvas {
 
   drawPdf(canvas: PdfCanvas): void {
     const { series } = this;
+    canvas.setAlpha(0.2);
     this.drawBaseline();
+    canvas.restoreAlpha();
     series.forEach((ds, i) => {
       if (ds.distribution.range > 0) {
         this.drawDistribution(ds, canvas);
@@ -467,25 +463,30 @@ export class TimeDistributionCanvas {
     const { entries } = getNiceDateInterval(minDate, maxDate);
 
     const tickHeight = 4;
-    const labelY = xheight + 12;
+    const labelY = xheight + 5;
 
     ctx.save();
-    ctx.strokeStyle = "#666";
-    ctx.fillStyle = "#666";
+    ctx.strokeStyle = `${LINE_COLOR} 1)`;
+    ctx.fillStyle = `${LINE_COLOR} 1)`;
     ctx.lineWidth = 0.5;
-    ctx.font = "8px Arial";
-    ctx.textAlign = "center";
+    ctx.font = '500 10px MDSystem, Roboto, sans-serif';
+    ctx.textAlign = "left";
     ctx.textBaseline = "top";
 
-    entries.forEach(({ percent, yearLabel, monthLabel, dateLabel }) => {
+    let lastYearLabel = "";
+    entries.slice(1, entries.length - 1).forEach(({ percent, yearLabel, monthLabel, dateLabel }) => {
       const x = percent * drawWidth;
 
       ctx.beginPath();
       ctx.moveTo(x, xheight);
       ctx.lineTo(x, xheight + tickHeight);
       ctx.stroke();
-      const label = `${dateLabel} ${monthLabel}, ${yearLabel}`;
+      const label = `${dateLabel} ${monthLabel}`;
       ctx.fillText(label, x, labelY);
+      if (lastYearLabel !== yearLabel) {
+        lastYearLabel = yearLabel;
+        ctx.fillText(yearLabel, x, labelY + CHART_TEXT_SIZE * 1.25);
+      }
     });
     ctx.restore();
   }
