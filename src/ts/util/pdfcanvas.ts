@@ -3,22 +3,30 @@ import { jsPDF, Context2d } from "jspdf";
 // import {MD700FontFile} from '../lib/mdsystem-700.js';
 // console.debug("jsPdf font files", MD500FontFile, MD700FontFile);
 
+type Orientation = "landscape" | "portrait"
+
+const UI_COLORS = {
+  title: "#111"
+}
 export class PdfCanvas {
 
   width: number;
   height: number;
+  orientation: Orientation;
   doc: jsPDF;
   ctx: Context2d;
   parentNode = null;
   style: any = {}; // eslint-disable-line  @typescript-eslint/no-explicit-any
   offsetTop = 0;
 
-  constructor(width: number, height: number) {
+  constructor(width: number, height: number, orientation: Orientation = "portrait") {
     this.width = width;
     this.height = height;
+    this.orientation = orientation;
     this.doc = new jsPDF({  // eslint-disable-line new-cap
       unit: "px",
-      format: [width, height]
+      format: [width, height],
+      orientation: orientation
     });
     this.ctx = this.doc.context2d;
   }
@@ -67,7 +75,54 @@ export class PdfCanvas {
     this.doc.setFontSize(size);
   }
 
+  setAlpha(opacity: number) {
+    const pdf = this.doc as any;
+    pdf.saveGraphicsState();
+    pdf.setGState(new pdf.GState({ opacity }));
+  }
 
+  restoreAlpha(){
+    this.doc.restoreGraphicsState();
+  }
+
+  getTextWidth(text: string): number {
+    return this.doc.getTextWidth(text);
+  }
+
+
+  addCanvasImage(source: HTMLCanvasElement, x: number, y: number, maxWidth: number): { w: number; h: number } {
+    if (source.width === 0) return { w: 0, h: 0 };
+    const scale = maxWidth / source.width;
+    const w = source.width * scale;
+    const h = source.height * scale;
+    this.doc.addImage(source.toDataURL("image/png"), "PNG", x, y, w, h);
+
+    return { w, h };
+  }
+
+  fillRectWithAlpha(x: number, y: number, w: number, h: number, color: [number, number, number], opacity: number): void {
+    // GState isn't in jsPDF's typings
+    const pdf = this.doc as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+    pdf.saveGraphicsState();
+    try {
+      pdf.setGState(new pdf.GState({ opacity }));
+      pdf.setFillColor(color[0], color[1], color[2]);
+      pdf.rect(x, y, w, h, "F");
+    } finally {
+      pdf.restoreGraphicsState();
+    }
+  }
+
+  drawTitle(title: string, x = 0, y = 0, fontSize = 24, fontWeight = 700) {
+    this.ctx.fillStyle = UI_COLORS.title;
+    this.doc.setFont("MDSystem", `${fontWeight}`);
+    this.doc.setFontSize(fontSize);
+    this.ctx.fillText(title, x, y);
+  }
+
+  addPage(): void {
+    this.doc.addPage();
+  }
 }
 
 

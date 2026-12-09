@@ -1,0 +1,48 @@
+<form class="mcc-download-menu" id="mcc-download-form">
+  <div class="tree-export">
+    <h2>Export</h2>
+
+    <fieldset class="export-options-radio">
+            <legend>Export MCC tree as</legend>
+      <div class="segments">
+        <div class="segment">
+          <input type="radio" id="export-png-radio" name="export-format" value="png" checked>
+          <label for="export-png-radio">PNG</label>
+        </div>
+        <div class="segment">
+          <input type="radio" id="export-pdf-radio" name="export-format" value="pdf">
+          <label for="export-pdf-radio">PDF</label>
+        </div>
+        <div class="segment">
+          <input type="radio" id="export-newick-radio" name="export-format" value="newick">
+          <label for="export-newick-radio">Newick</label>
+        </div>
+      </div>
+    </fieldset>
+
+    <fieldset class="export-options-radio" id="color-branches">
+      <legend>Color branches by</legend>
+      <div class="segments">
+        <div class="segment">
+          <input type="radio" id="cred-radio" name="branch-color" value="credibility" checked>
+          <label for="cred-radio">Credibility</label>
+        </div>
+        <div class="segment">
+          <input type="radio" id="metadata-radio" name="branch-color" value="metadata">
+          <label for="metadata-radio">Metadata</label>
+        </div>
+        <div class="segment">
+          <input type="radio" id="none-radio" name="branch-color" value="none">
+          <label for="none-radio">None</label>
+        </div>
+      </div>
+    </fieldset>
+
+    <div class="export-options-checkbox">
+      <input type="checkbox" id="branch-stroke-width" name="branch-width" checked>
+      <label for="branch-stroke-width">Size branches by tip counts</label>
+    </div>
+  </div>
+
+  <button type="submit" class="export-button">Export</button>
+</form>

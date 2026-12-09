@@ -202,7 +202,7 @@ export class NodeComparison {
       const ds = new DistributionSeries(typeName, times, className, color);
       return ds;
     }
-    let series: [DistributionSeries, DistributionSeries?];
+    let series: DistributionSeries[];
     if (this.descendantType === UNSET) {
       series = [this.ancestorType].map(createSeries) as [DistributionSeries];
     } else {

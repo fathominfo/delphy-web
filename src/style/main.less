@@ -9,6 +9,7 @@
 @import "./info.less";
 @import "./qc.less";
 @import "./about.less";
+@import "./export.less";
 
 ////////////////////////////////////////////
 // PAGE
@@ -263,6 +264,46 @@ nav {
 
 #nav--right {
   margin-left: auto;
+  display: flex;
+  align-items: center;
+}
+
+fieldset{
+  border: none;
+}
+
+.mcc-download-menu.expanded {
+  visibility: visible;
+  pointer-events: all;
+}
+
+
+.mcc-download-menu input[type="checkbox"] {
+  appearance: auto;
+  -webkit-appearance: auto;
+}
+
+
+.nav-download-button {
+  padding: 0.3rem;
+  display: flex;
+  align-items: center;
+  background: transparent;
+
+  svg {
+    width: 20px;
+    height: 20px;
+    stroke-width: 2px;
+    fill: #999;
+    transition: fill 0.2s ease;
+  }
+
+  &:hover svg {
+    fill: #666;
+  }
+}
+.nav-download-button.active{
+
 }
 
 .displaying-view-1 #nav--view-1,

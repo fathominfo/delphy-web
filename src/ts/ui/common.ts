@@ -16,7 +16,8 @@ export enum Topology {
 }
 export enum ColorOption {
   confidence = 1,
-  metadata = 2
+  metadata = 2,
+  none = -1
 }
 export enum Presentation {
   all = 1,
@@ -266,17 +267,44 @@ export const MONTHLY = 1,
   FIVE_YEARLY = 4,
   TEN_YEARLY = 5;
 
+const MONTH_STEPS = [1, 2, 3, 6, 12, 24, 60, 120, 240];
 
-export const getTimelineIndices = (minDate:number, maxDate:number)=>{
+export const getDenseTimelineIndices = (
+  minDate: number,
+  maxDate: number,
+  maxLabels = 12
+) => {
+  const range = maxDate - minDate + 1;
+  const daysPerLabel = range / maxLabels;
+  const step =
+    MONTH_STEPS.find(s => s * 30.44 >= daysPerLabel) ??
+    MONTH_STEPS[MONTH_STEPS.length - 1];
+
+  const timelineIndices: DateLabel[] = [new DateLabel(maxDate)];
+  for (let d = maxDate - 1; d > minDate; d--) {
+    const dl = new DateLabel(d);
+    if (step === 1) {
+      // one tick per N days
+      if (dl.day % Math.ceil(daysPerLabel) === 0) {
+        timelineIndices.push(dl);
+      }
+    } else {
+      // one tick per month
+      if (dl.day === 1 && (dl.year * 12 + dl.month) % step === 0) {
+        timelineIndices.push(dl);
+      }
+    }
+
+  }
+  return timelineIndices;
+};
+
+export const getTimelineIndices = (minDate: number, maxDate: number) => {
   const timelineIndices = [],
     range = maxDate - minDate + 1,
-    /*
-    how often do we want to add an actual label?
-    Let's assume we have room for up to 5 labels
-    */
     daysPerLabel = Math.ceil(range / 5);
   let d = maxDate,
-    dl  = new DateLabel(d),
+    dl = new DateLabel(d),
     prev = new DateLabel(d),
     labelFreq = TEN_YEARLY;
   timelineIndices.push(dl);
@@ -290,8 +318,7 @@ export const getTimelineIndices = (minDate:number, maxDate:number)=>{
     labelFreq = FIVE_YEARLY;
   }
 
-  for (let i = 0; i < range * 3; i++) {
-    d--;
+  for (d = maxDate - 1; d > minDate; d--) {
     dl = new DateLabel(d);
     if (dl.day === 1) {
       switch (labelFreq) {
@@ -323,11 +350,10 @@ export const getTimelineIndices = (minDate:number, maxDate:number)=>{
         }
         break;
       }
-
     }
   }
   return timelineIndices;
-}
+};
 
 /* expects a number between 0 and 1 */
 export const getPercentLabel = (n:number)=>{
@@ -391,13 +417,24 @@ interface TextPosition {
   baseline: CanvasTextBaseline
 }
 
+
+function getFallbackTextHeight(ctx: CanvasRenderingContext2D): number {
+  const match = /(\d+(?:\.\d+)?)px/.exec(ctx.font || "");
+  return match ? parseFloat(match[1]) : 12;
+
+}
 export function measureText(ctx: CanvasRenderingContext2D, text: string, textPosition?: TextPosition): MyTextMetrics {
   const metrics = ctx.measureText(text);
   const width = metrics.width;
-  const height = metrics.actualBoundingBoxAscent + metrics.actualBoundingBoxDescent;
-  const myMetrics: MyTextMetrics = {width, height};
+
+  let height = metrics.actualBoundingBoxAscent + metrics.actualBoundingBoxDescent;
+  if (!Number.isFinite(height)) {
+    height = getFallbackTextHeight(ctx);
+  }
+
+  const myMetrics: MyTextMetrics = { width, height };
   if (textPosition) {
-    const {x, y, align, baseline} = textPosition;
+    const { x, y, align, baseline} = textPosition;
     let left: number | undefined, right: number | undefined, top: number | undefined, bottom: number | undefined;
 
     const setLeftAlign = () => {
