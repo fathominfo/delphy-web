@@ -54,9 +54,7 @@ const PNG_SCALE = 3;
 const FONT_FAMILY = "MDSystem";
 
 const SELECTED_PAGE = {
-  middleColumnGap: 50,
-  rightColumnGap: 300,
-  distributionChart: { width: 600, height: 80 },
+  distributionChart: { width: 700, height: 80 },
   separatorColor: "rgb(220,220,220)",
   chartTitle: "Time distribution and KDE median of selected nodes",
   infoLineHeight: PDF_FONT_SIZE.body + 6,
@@ -648,7 +646,7 @@ export class MccExporter {
     ctx.restore();
 
     // ----- distribution chart ----------------
-    const infoX = SELECTED_PAGE.distributionChart.width + margin.left + padding * 4;
+    const infoX = SELECTED_PAGE.distributionChart.width + margin.left + padding * 6;
 
     if (showDistribution) {
       const x0 = treeCanvas.getZoomX(minDate);

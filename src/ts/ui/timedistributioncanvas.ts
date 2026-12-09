@@ -1,6 +1,6 @@
 import {MONTHS_SHORT, toDateString, toDateTokens, toFullDateString} from '../pythia/dates';
 import { PdfCanvas } from '../util/pdfcanvas';
-import {CHART_TEXT_FONT, UNSET, constrain, getPercentLabel, measureText, resizeCanvas} from './common';
+import {CHART_TEXT_FONT, UNSET, constrain, getNiceDateInterval, getPercentLabel, measureText, resizeCanvas} from './common';
 import { TimeDistribution } from './timedistribution';
 
 export const margin = {
@@ -453,13 +453,41 @@ export class TimeDistributionCanvas {
     const { series } = this;
     this.drawBaseline();
     series.forEach((ds, i) => {
-      const distribution = ds.distribution;
-      if (distribution.range > 0) {
+      if (ds.distribution.range > 0) {
         this.drawDistribution(ds, canvas);
         canvas.doc.restoreGraphicsState();
       }
       this.labelMedianStatic(ds, i);
-    })
+    });
+    this.drawTimeAxis();
+  }
+
+  private drawTimeAxis(): void {
+    const { ctx, drawWidth, xheight, minDate, maxDate } = this;
+    const { entries } = getNiceDateInterval(minDate, maxDate);
+
+    const tickHeight = 4;
+    const labelY = xheight + 12;
+
+    ctx.save();
+    ctx.strokeStyle = "#666";
+    ctx.fillStyle = "#666";
+    ctx.lineWidth = 0.5;
+    ctx.font = "8px Arial";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "top";
+
+    entries.forEach(({ percent, yearLabel, monthLabel, dateLabel }) => {
+      const x = percent * drawWidth;
+
+      ctx.beginPath();
+      ctx.moveTo(x, xheight);
+      ctx.lineTo(x, xheight + tickHeight);
+      ctx.stroke();
+      const label = `${dateLabel} ${monthLabel}, ${yearLabel}`;
+      ctx.fillText(label, x, labelY);
+    });
+    ctx.restore();
   }
 
   draw(): void {
