@@ -567,8 +567,11 @@ export class Pythia {
   deriveSummaryBlobTree(
     aggregator: BlobSupportAggregator,
     topologyBlobTree: BlobTree,
-    threshold = 0.99): SummaryBlobTree {
-    return this.delphy.deriveSummaryBlobTree(aggregator, topologyBlobTree, threshold);
+    topologyPhyloTree: PhyloTree,
+    threshold = 0.99,
+    rootThreshold = 0.95): SummaryBlobTree {
+    return this.delphy.deriveSummaryBlobTree(
+      aggregator, topologyBlobTree, topologyPhyloTree, threshold, rootThreshold);
   }
 
 

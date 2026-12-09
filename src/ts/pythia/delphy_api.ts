@@ -173,6 +173,7 @@ export type RunPtr = number;
 export type MccTreePtr = number;
 export type BlobTreePtr = number;
 export type BlobSequencePtr = number;
+export type BlobSetSequencePtr = number;
 export type BlobSupportAggregatorPtr = number;
 export type SummaryBlobTreePtr = number;
 export type BaseTreeIndex = number;
@@ -366,15 +367,21 @@ export class Delphy {
     return new BlobSupportAggregator(this, aggregatorPtr);
   }
 
-  // The result keeps references to `aggregator` and `topologyBlobTree`, which must outlive it (don't `delete()` them
-  // while the summary blob tree is in use).  Derive a new summary blob tree whenever the aggregator is updated.
+  // `topologyPhyloTree` MUST be the tree that `topologyBlobTree` was derived from (blob trees are relative to the
+  // reference sequence of their phylo tree, which differs between rootings of the same tree).
+  //
+  // The result keeps references to `aggregator`, `topologyBlobTree` and `topologyPhyloTree`, which must outlive it
+  // (don't `delete()` them while the summary blob tree is in use).  Derive a new summary blob tree whenever the
+  // aggregator is updated.
   deriveSummaryBlobTree(
     aggregator: BlobSupportAggregator,
     topologyBlobTree: BlobTree,
-    threshold = 0.99): SummaryBlobTree {
+    topologyPhyloTree: PhyloTree,
+    threshold = 0.99,
+    rootThreshold = 0.95): SummaryBlobTree {
     const summaryBlobTreePtr = Delphy.delphyCoreRaw.derive_summary_blob_tree(
-      this.ctx, aggregator.aggregatorPtr_, topologyBlobTree.blobTreePtr_, threshold);
-    return new SummaryBlobTree(this, summaryBlobTreePtr, aggregator, topologyBlobTree);
+      this.ctx, aggregator.aggregatorPtr_, topologyBlobTree.blobTreePtr_, threshold, rootThreshold);
+    return new SummaryBlobTree(this, summaryBlobTreePtr, aggregator, topologyBlobTree, topologyPhyloTree);
   }
 
   // result[i] = avg effective population size (times generation time)
@@ -844,11 +851,18 @@ export class Delphy {
       (ctx: DelphyContextPtr, aggregator: BlobSupportAggregatorPtr, blobTree: BlobTreePtr) => void,
     blob_support_aggregator_get_posterior_support_of:
       (ctx: DelphyContextPtr, aggregator: BlobSupportAggregatorPtr, fingerprint: bigint) => number,
+    blob_support_aggregator_get_posterior_root_support_of:
+      (ctx: DelphyContextPtr, aggregator: BlobSupportAggregatorPtr, fingerprint: bigint) => number,
+    blob_support_aggregator_get_num_rooty_blobs:
+      (ctx: DelphyContextPtr, aggregator: BlobSupportAggregatorPtr, rootThreshold: number) => number,
+    blob_support_aggregator_get_nth_rooty_blob_fingerprint:
+      (ctx: DelphyContextPtr, aggregator: BlobSupportAggregatorPtr, rootThreshold: number, n: number) => bigint,
     derive_summary_blob_tree:
       (ctx: DelphyContextPtr,
        aggregator: BlobSupportAggregatorPtr,
        topologyBlobTree: BlobTreePtr,
-       threshold: number)
+       threshold: number,
+       rootThreshold: number)
       => SummaryBlobTreePtr,
     summary_blob_tree_delete: (ctx: DelphyContextPtr, summaryBlobTree: SummaryBlobTreePtr) => void,
     summary_blob_tree_get_size: (ctx: DelphyContextPtr, summaryBlobTree: SummaryBlobTreePtr) => SummaryBlobIndex,
@@ -866,6 +880,19 @@ export class Delphy {
       (ctx: DelphyContextPtr, summaryBlobTree: SummaryBlobTreePtr, summaryBlobIndex: SummaryBlobIndex) => bigint,
     summary_blob_tree_get_posterior_support_of:
       (ctx: DelphyContextPtr, summaryBlobTree: SummaryBlobTreePtr, summaryBlobIndex: SummaryBlobIndex) => number,
+    summary_blob_tree_get_num_pseudoroot_blobs: (ctx: DelphyContextPtr, summaryBlobTree: SummaryBlobTreePtr) => number,
+    summary_blob_tree_get_nth_pseudoroot_blob:
+      (ctx: DelphyContextPtr, summaryBlobTree: SummaryBlobTreePtr, n: number) => BlobIndex,
+    query_summary_blob_tree_pseudoroot_sequence:
+      (ctx: DelphyContextPtr, summaryBlobTree: SummaryBlobTreePtr, donor: PhyloTreePtr) => BlobSetSequencePtr,
+    blob_set_sequence_delete: (ctx: DelphyContextPtr, blobSetSequence: BlobSetSequencePtr) => void,
+    blob_set_sequence_get_num_sites: (ctx: DelphyContextPtr, blobSetSequence: BlobSetSequencePtr) => number,
+    blob_set_sequence_get_nth_site_site:
+      (ctx: DelphyContextPtr, blobSetSequence: BlobSetSequencePtr, n: number) => SiteIndex,
+    blob_set_sequence_get_nth_site_ref_state:
+      (ctx: DelphyContextPtr, blobSetSequence: BlobSetSequencePtr, n: number) => RealSeqLetter,
+    blob_set_sequence_get_nth_site_states:
+      (ctx: DelphyContextPtr, blobSetSequence: BlobSetSequencePtr, n: number) => number,
 
     // Population model
     pop_model_get_class: (ctx: DelphyContextPtr, popModel: PopModelPtr) => InternalPopModelClass,
@@ -1158,6 +1185,9 @@ export class Delphy {
       blob_support_aggregator_delete: Module['_delphy_blob_support_aggregator_delete'],
       blob_support_aggregator_add_blob_tree: Module['_delphy_blob_support_aggregator_add_blob_tree'],
       blob_support_aggregator_get_posterior_support_of: Module['_delphy_blob_support_aggregator_get_posterior_support_of'],
+      blob_support_aggregator_get_posterior_root_support_of: Module['_delphy_blob_support_aggregator_get_posterior_root_support_of'],
+      blob_support_aggregator_get_num_rooty_blobs: Module['_delphy_blob_support_aggregator_get_num_rooty_blobs'],
+      blob_support_aggregator_get_nth_rooty_blob_fingerprint: Module['_delphy_blob_support_aggregator_get_nth_rooty_blob_fingerprint'],
       derive_summary_blob_tree: Module['_delphy_derive_summary_blob_tree'],
       summary_blob_tree_delete: Module['_delphy_summary_blob_tree_delete'],
       summary_blob_tree_get_size: Module['_delphy_summary_blob_tree_get_size'],
@@ -1168,6 +1198,14 @@ export class Delphy {
       summary_blob_tree_get_blob_of: Module['_delphy_summary_blob_tree_get_blob_of'],
       summary_blob_tree_get_fingerprint_of: Module['_delphy_summary_blob_tree_get_fingerprint_of'],
       summary_blob_tree_get_posterior_support_of: Module['_delphy_summary_blob_tree_get_posterior_support_of'],
+      summary_blob_tree_get_num_pseudoroot_blobs: Module['_delphy_summary_blob_tree_get_num_pseudoroot_blobs'],
+      summary_blob_tree_get_nth_pseudoroot_blob: Module['_delphy_summary_blob_tree_get_nth_pseudoroot_blob'],
+      query_summary_blob_tree_pseudoroot_sequence: Module['_delphy_query_summary_blob_tree_pseudoroot_sequence'],
+      blob_set_sequence_delete: Module['_delphy_blob_set_sequence_delete'],
+      blob_set_sequence_get_num_sites: Module['_delphy_blob_set_sequence_get_num_sites'],
+      blob_set_sequence_get_nth_site_site: Module['_delphy_blob_set_sequence_get_nth_site_site'],
+      blob_set_sequence_get_nth_site_ref_state: Module['_delphy_blob_set_sequence_get_nth_site_ref_state'],
+      blob_set_sequence_get_nth_site_states: Module['_delphy_blob_set_sequence_get_nth_site_states'],
 
       // Population model
       pop_model_get_class: Module['_delphy_pop_model_get_class'],
@@ -1687,7 +1725,41 @@ export class BlobSupportAggregator {
     return Delphy.delphyCoreRaw.blob_support_aggregator_get_posterior_support_of(
       this.delphy.ctx, this.aggregatorPtr_, fingerprint);
   }
+
+  // Fraction of the blob trees added so far whose root blob has this fingerprint (0 for fingerprints never seen).
+  // Requires at least 1 blob tree to have been added.
+  getPosteriorRootSupportOf(fingerprint: bigint): number {
+    return Delphy.delphyCoreRaw.blob_support_aggregator_get_posterior_root_support_of(
+      this.delphy.ctx, this.aggregatorPtr_, fingerprint);
+  }
+
+  // Fingerprints of the "rooty" blobs: the smallest set of fingerprints whose root supports add up to at least
+  // `rootThreshold`, in decreasing order of root support.  Requires at least 1 blob tree to have been added.
+  getRootyBlobFingerprints(rootThreshold = 0.95): bigint[] {
+    const result: bigint[] = [];
+    const n = Delphy.delphyCoreRaw.blob_support_aggregator_get_num_rooty_blobs(
+      this.delphy.ctx, this.aggregatorPtr_, rootThreshold);
+    for (let i = 0; i < n; i++) {
+      const rawResult = Delphy.delphyCoreRaw.blob_support_aggregator_get_nth_rooty_blob_fingerprint(
+        this.delphy.ctx, this.aggregatorPtr_, rootThreshold, i);
+      result.push(BigInt.asUintN(64, rawResult));
+    }
+    return result;
+  }
 }
+
+export type BlobSetSequenceSite = {
+  refState: RealSeqLetter,  // State in the reference sequence of the donor tree
+
+  // Bitmask over A = 1, C = 2, G = 4, T = 8 (not the `RealSeqLetter` encoding): the states taken by some blob in the
+  // set at this site.  "Some blob takes this state", not "the state is unresolved".
+  states: number,
+};
+
+export type BlobSetSequence = {
+  // Only the sites where some blob in the set differs from the reference sequence
+  sites: Record<SiteIndex, BlobSetSequenceSite>,
+};
 
 // Keeps only the blobs of a topology-donating `BlobTree` whose fingerprints have high posterior support, compacting
 // away all the others.  Named `SummaryBlobTree` to avoid a clash with the `SummaryTree` interface, which is specific to
@@ -1698,12 +1770,17 @@ export class SummaryBlobTree {
     private delphy: Delphy,
     public summaryBlobTreePtr_: SummaryBlobTreePtr,
     public aggregator: BlobSupportAggregator,
-    public topologyBlobTree: BlobTree) {
+    public topologyBlobTree: BlobTree,
+    public topologyPhyloTree: PhyloTree) {
   }
 
   delete(): void {
     Delphy.delphyCoreRaw.summary_blob_tree_delete(this.delphy.ctx, this.summaryBlobTreePtr_);
   }
+
+  // The root is always a pseudoroot, which stands for several blobs of the topology blob tree (`getPseudorootBlobs()`):
+  // `getBlobOf(root)` is -1, `getFingerprintOf(root)` is 0, and `getPosteriorSupportOf(root)` is the fraction of blob
+  // trees whose root blob is one of those blobs.
 
   getSize(): SummaryBlobIndex {
     return Delphy.delphyCoreRaw.summary_blob_tree_get_size(this.delphy.ctx, this.summaryBlobTreePtr_);
@@ -1752,6 +1829,44 @@ export class SummaryBlobTree {
   getPosteriorSupportOf(summaryBlobIndex: SummaryBlobIndex): number {
     return Delphy.delphyCoreRaw.summary_blob_tree_get_posterior_support_of(
       this.delphy.ctx, this.summaryBlobTreePtr_, summaryBlobIndex);
+  }
+
+  getNumPseudorootBlobs(): number {
+    return Delphy.delphyCoreRaw.summary_blob_tree_get_num_pseudoroot_blobs(this.delphy.ctx, this.summaryBlobTreePtr_);
+  }
+
+  // Blob in the topology blob tree (in pre-order)
+  getNthPseudorootBlob(n: number): BlobIndex {
+    return Delphy.delphyCoreRaw.summary_blob_tree_get_nth_pseudoroot_blob(
+      this.delphy.ctx, this.summaryBlobTreePtr_, n);
+  }
+
+  getPseudorootBlobs(): BlobIndex[] {
+    const result: BlobIndex[] = [];
+    const n = this.getNumPseudorootBlobs();
+    for (let i = 0; i < n; i++) {
+      result.push(this.getNthPseudorootBlob(i));
+    }
+    return result;
+  }
+
+  // Union of the sequences of the pseudoroot blobs, relative to the reference sequence of the topology phylo tree
+  queryPseudorootSequence(): BlobSetSequence {
+    const raw = Delphy.delphyCoreRaw.query_summary_blob_tree_pseudoroot_sequence(
+      this.delphy.ctx, this.summaryBlobTreePtr_, this.topologyPhyloTree.phyloTreePtr_);
+    try {
+      const sites: Record<SiteIndex, BlobSetSequenceSite> = {};
+      const numSites = Delphy.delphyCoreRaw.blob_set_sequence_get_num_sites(this.delphy.ctx, raw);
+      for (let i = 0; i !== numSites; ++i) {
+        const site = Delphy.delphyCoreRaw.blob_set_sequence_get_nth_site_site(this.delphy.ctx, raw, i);
+        const refState = Delphy.delphyCoreRaw.blob_set_sequence_get_nth_site_ref_state(this.delphy.ctx, raw, i);
+        const states = Delphy.delphyCoreRaw.blob_set_sequence_get_nth_site_states(this.delphy.ctx, raw, i);
+        sites[site] = {refState, states};
+      }
+      return {sites};
+    } finally {
+      Delphy.delphyCoreRaw.blob_set_sequence_delete(this.delphy.ctx, raw);
+    }
   }
 }
 

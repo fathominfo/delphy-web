@@ -110,7 +110,10 @@ export class PoplarUI extends UIScreen {
       const topologyIndex = numBaseTrees - 1;
       const topologyBlobTree = blobTrees[topologyIndex];
       const summaryStart = Date.now();
-      summaryBlobTree = this.pythia.deriveSummaryBlobTree(aggregator, topologyBlobTree);  // Default threshold: 99%
+      // The phylo tree that donated the topology blob tree must be passed along (it is owned by the MCC tree)
+      // Default thresholds: 99% for posterior support, 95% for root support
+      summaryBlobTree = this.pythia.deriveSummaryBlobTree(
+        aggregator, topologyBlobTree, mcc.getBaseTree(topologyIndex));
       const summaryElapsed = Date.now() - summaryStart;
 
       const summary = summaryBlobTree;
@@ -119,15 +122,47 @@ export class PoplarUI extends UIScreen {
       console.debug(`-----------------`);
       console.debug(`${numBaseTrees} post-burn-in trees, topology from tree ${topologyIndex}: ` +
                     `${summary.getSize()} of ${topologyBlobTree.getSize()} blobs kept`);
+      const fp = (fingerprint: bigint) => fingerprint.toString(16).padStart(16, "0");
       const go = (summaryBlob: number, level: number): void => {
         const support = summary.getPosteriorSupportOf(summaryBlob);
-        console.debug(`${"|".repeat(level)} [${summaryBlob}] = blob [${summary.getBlobOf(summaryBlob)}] ` +
-                      `in topology tree, support ${(100 * support).toFixed(1)}%`);
+        if (summary.getBlobOf(summaryBlob) === -1) {
+          // The root is always the pseudoroot, and its support is root support
+          console.debug(`${"|".repeat(level)} [${summaryBlob}] = pseudoroot of ` +
+                        `${summary.getNumPseudorootBlobs()} blobs in topology tree, ` +
+                        `root support ${(100 * support).toFixed(1)}%`);
+        } else {
+          console.debug(`${"|".repeat(level)} [${summaryBlob}] = blob [${summary.getBlobOf(summaryBlob)}] ` +
+                        `in topology tree, support ${(100 * support).toFixed(1)}%`);
+        }
         for (const child of summary.getChildrenOf(summaryBlob)) {
           go(child, level+1);
         }
       };
       go(summary.getRootIndex(), 0);
+
+      console.debug(`Rooty blobs (95% root support):`);
+      for (const fingerprint of aggregator.getRootyBlobFingerprints()) {
+        console.debug(`  ${fp(fingerprint)}: root support ` +
+                      `${(100 * aggregator.getPosteriorRootSupportOf(fingerprint)).toFixed(1)}%`);
+      }
+
+      // Blobs in the topology blob tree folded into the pseudoroot; the donor's root blob and connectors need not be rooty
+      console.debug(`Pseudoroot blobs:`);
+      for (const blob of summary.getPseudorootBlobs()) {
+        const fingerprint = topologyBlobTree.getFingerprintOf(blob);
+        console.debug(`  blob [${blob}] ${fp(fingerprint)}: root support ` +
+                      `${(100 * aggregator.getPosteriorRootSupportOf(fingerprint)).toFixed(1)}%`);
+      }
+
+      const stateLetters = (states: number): string =>
+        [[1, "A"], [2, "C"], [4, "G"], [8, "T"]].filter(([bit]) => (states & (bit as number)) !== 0)
+          .map(([, letter]) => letter).join("");
+      const refLetters = ["A", "C", "G", "T"];
+      const pseudorootSequence = summary.queryPseudorootSequence();
+      console.debug(`Pseudoroot sequence (sites where some pseudoroot blob differs from the reference):`);
+      for (const [site, {refState, states}] of Object.entries(pseudorootSequence.sites)) {
+        console.debug(`  site ${site}: ${refLetters[refState]} -> {${stateLetters(states)}}`);
+      }
 
       const rows: Record<number, Record<string, unknown>> = {};
       for (let summaryBlob = 0; summaryBlob < summary.getSize(); summaryBlob++) {
