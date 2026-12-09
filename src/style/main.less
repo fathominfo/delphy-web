@@ -9,6 +9,7 @@
 @import "./info.less";
 @import "./qc.less";
 @import "./about.less";
+@import "./export.less";
 
 ////////////////////////////////////////////
 // PAGE
@@ -296,87 +297,27 @@ fieldset{
   -webkit-appearance: auto;
 }
 
-.nav-download-button{
-  width: fit-content;
-  height: fit-content;
+
+.nav-download-button {
   padding: 0.3rem;
-  border: 1px solid #ccc;
-  border-radius: 5px;
   display: flex;
   align-items: center;
+  background: transparent;
 
-  svg{
+  svg {
     width: 20px;
     height: 20px;
     stroke-width: 2px;
     fill: #999;
-  }
-}
-
-
-.nav-download-button:hover {
-  background-color: #ddd;
-}
-
-.export-buttons {
-  display: flex;
-  flex-direction: row;
-  gap: 5px;
-  margin-bottom: 1rem;
-}
-
-.export-options-radio {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  padding: .5rem 0;
-
-  label {
-    cursor: pointer;
-    border: 1px solid var(--header-option-stroke-static);
-    padding: 0.3em;
+    transition: fill 0.2s ease;
   }
 
-  input[type="radio"]:checked+label {
-    background-color: var(--header-option-stroke-static);
+  &:hover svg {
+    fill: #666;
   }
 }
+.nav-download-button.active{
 
-.mcc-download-menu .disabled {
-  // pointer-events: all;
-  label {
-    cursor: not-allowed !important;
-    border: 1px solid #eee;
-    color: #aaa;
-    background-color: #e4e4e4;
-  }
-}
-.tree-export {
-display: flex;
-flex-direction: column;
-gap: .8rem;
-
-h2{
-  font-weight: 700;
-}
-  h3 {
-    margin: 0.5em 0;
-  }
-
-  .export-button {
-    flex: 1;
-    padding: 0.5em;
-    cursor: pointer;
-    font-size: 1em;
-    font-weight: 700;
-    background: #efefef;
-    border: 1px solid #e3e3e3;
-    .smoothly(background);
-
-    &:hover {
-      background: #e3e3e3;
-    }
-  }
 }
 
 .displaying-view-1 #nav--view-1,

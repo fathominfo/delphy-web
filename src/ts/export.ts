@@ -89,6 +89,7 @@ export function setupDownload(sharedState: SharedState) {
     metadataRadio.disabled = !hasMetadata;
     metadataRadio.parentElement?.classList.toggle("disabled", !hasMetadata);
     if (!hasMetadata) metadataRadio.checked = false;
+    downloadBtn.classList.toggle("active");
     downloadMenu.classList.toggle("expanded");
   });
 
@@ -97,6 +98,8 @@ export function setupDownload(sharedState: SharedState) {
     const target = event.target as Node;
     if (downloadMenu.contains(target) || downloadBtn.contains(target)) return;
     downloadMenu.classList.remove("expanded");
+    downloadBtn.classList.remove("active");
+
   });
 
   let exporting = false;
