@@ -13,7 +13,7 @@ import { TimeDistribution } from "./ui/timedistribution";
 
 type CanvasCtx = Context2d | CanvasRenderingContext2D;
 
-type ExportFormat = "pdf" | "png";
+type ExportFormat = "pdf" | "png" | "newick";
 
 type ExportColorOption = "none" | "metadata" | "credibility";
 
@@ -49,6 +49,17 @@ const PDF_DIMENSIONS = {
   padding: 10
 };
 
+const PNG_DIMENSIONS = {
+  width: 800,
+  height: 1200,
+  margin: {
+    top: 20,
+    bottom: 20,
+    left: 20,
+    right: 20
+  }
+};
+
 const PNG_SCALE = 3;
 const FONT_FAMILY = "MDSystem";
 
@@ -58,7 +69,6 @@ const SELECTED_PAGE = {
   chartTitle: "Time distribution and KDE median of selected nodes",
   infoLineHeight: PDF_FONT_SIZE.body + 6,
   infoLines: 3, // KDE date, tips, metadata
-  prevalenceChartMaxWidth: 250,
   debugAlignment: false
 };
 
@@ -108,7 +118,7 @@ export function setupDownload(sharedState: SharedState) {
     if (exporting) return;
 
     const formData = new FormData(form);
-    const format: ExportFormat = formData.get("export-format") === "pdf" ? "pdf" : "png";
+    const format: ExportFormat = (formData.get("export-format") ?? "pdf")as ExportFormat;
     const colorInput = formData.get("branch-color");
     const options: ExportOptions = {
       colorOption: colorInput === "metadata" || colorInput === "credibility" ? colorInput : "none",
@@ -120,7 +130,7 @@ export function setupDownload(sharedState: SharedState) {
     try {
       await new MccExporter(options).export(format, sharedState);
     } catch (err) {
-      console.error("Export failed", err);
+      console.error("Export failed: ", err);
     } finally {
       exporting = false;
       if (submitBtn) submitBtn.disabled = false;
@@ -158,7 +168,21 @@ export class MccExporter {
     this.mccConfig.colorOption = this.resolveColorOption();
 
     try {
-      if (format === "pdf") {
+      if (format === "newick") {
+        const mccTree = this.mcc;
+        const innerNodesDefinedAsMrcasOfTips = false;
+        const outBuffer = mccTree.exportToNewick(innerNodesDefinedAsMrcasOfTips);
+        const file = new Blob([outBuffer], { type: "application/text;charset=utf-8" }),
+          a = document.createElement("a"),
+          url = URL.createObjectURL(file),
+          title = `delphy-${getTimestampString()}.nwk`;
+        a.href = url;
+        a.download = title;
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(() => a.remove(), 10000);
+
+      } else if (format === "pdf") {
         await this.exportPDF();
       } else {
         this.exportPNG();
@@ -203,11 +227,9 @@ export class MccExporter {
   }
 
   private exportPNG(): void {
-    const { width, height, margin, padding } = PDF_DIMENSIONS;
+    const { width, height, margin } = PNG_DIMENSIONS;
     const scale = PNG_SCALE;
-    const halfWidth = width / 2;
-
-    const { canvas: mccTreeCanvas, tree } = this.renderTreeToPNG(false, halfWidth, height, scale);
+    const { canvas: mccTreeCanvas } = this.renderTreeToPNG(false, width - margin.left - margin.right, height - margin.top - margin.bottom, scale);
 
     const outCanvas = document.createElement('canvas');
     outCanvas.width = width * scale;
@@ -217,22 +239,9 @@ export class MccExporter {
     outCtx.fillRect(0, 0, outCanvas.width, outCanvas.height);
     outCtx.drawImage(mccTreeCanvas, margin.left * scale, margin.top * scale);
 
-    if (this.isZoomed) {
-      const { canvas: zoomedCanvas } = this.renderTreeToPNG(true, halfWidth, height, scale);
-      outCtx.drawImage(zoomedCanvas, (margin.left + halfWidth + padding) * scale, margin.top * scale);
-    } else {
-      const legendBounds: LegendBounds = {
-        x: margin.left + halfWidth + padding,
-        y: margin.top,
-        width: halfWidth - margin.left - margin.right - padding,
-        height: height - margin.top - margin.bottom,
-      };
-      outCtx.save();
-      outCtx.scale(scale, scale);
-      this.drawLegend(outCtx, this.legendColors(tree), legendBounds);
-      outCtx.restore();
-    }
-
+    outCtx.save();
+    outCtx.scale(scale, scale);
+    outCtx.restore();
     this.downloadDataUrl(outCanvas.toDataURL('image/png'), `delphy-${getTimestampString()}.png`);
   }
 
@@ -245,7 +254,11 @@ export class MccExporter {
     setTimeout(() => a.remove(), 10000);
   }
 
-  // ----- legend (shared by PNG and PDF) ---------------------------------------
+  // ----- legend ---------------------------------------
+
+  private legendColors(tree: MccTreeCanvas): Map<string, string> | null {
+    return this.mccConfig.metadataField === null ? null : tree.getLegendColors();
+  }
 
   private drawCredibilityLegend(ctx: CanvasCtx, bounds: LegendBounds) {
     const boxW = 20, boxH = 10;
@@ -282,7 +295,6 @@ export class MccExporter {
     const legendWidth = columns * columnWidth;
     const legendHeight = visibleRows * lineHeight;
 
-    // center the legend inside the bounds
     const left = bounds.x + Math.max(0, (bounds.width - legendWidth) / 2);
     const top = bounds.y + Math.max(0, (bounds.height - legendHeight) / 2);
 
@@ -325,12 +337,6 @@ export class MccExporter {
     }
     ctx.restore();
   }
-
-  private legendColors(tree: MccTreeCanvas): Map<string, string> | null {
-    return this.mccConfig.metadataField === null ? null : tree.getLegendColors();
-  }
-
-  // ------- MCC helpers ------------------------------------
 
   private drawTree(
     treeCanvas: MccTreeCanvas,
@@ -464,9 +470,9 @@ export class MccExporter {
 
     // metadata
     const metadata = this.mccConfig.metadataField === null ? null : tree.metadataNodeValues;
-    if (metadata !== null) {
+    if (metadata && metadata?.length > 0) {
       const label = tips.length === 1 ? "Metadata: " : "Estimated metadata: ";
-      drawLine(0, y, [[label, false], [metadata[nodeIndex], true]]);
+      drawLine(0, y, [[label, false], [metadata[nodeIndex] ?? "", true]]);
     }
     ctx.restore();
   }
@@ -631,8 +637,7 @@ export class MccExporter {
     const showDistribution = distSeries.length > 1;
 
     const chartH = SELECTED_PAGE.distributionChart.height;
-    const reserved = chartH;
-    const treeHeight = drawingHeight - reserved;
+    const treeHeight = drawingHeight - chartH - padding * 3;
 
     // ----- left: tree with the selected nodes -----
     const treeOriginX = margin.left;
