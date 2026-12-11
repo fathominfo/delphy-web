@@ -10,7 +10,7 @@ import { PdfCanvas } from '../util/pdfcanvas';
 import { Context2d } from "jspdf";
 import { DateLabel } from './datelabel';
 import { toDateString, toFullDateString } from '../pythia/dates';
-import { PDF_FONT_SIZE } from '../export';
+import { PDF_FONT_SIZE } from '../mccexporter';
 const GENETIC_DISTANCE_MIN_DIST = 1;
 
 class TipInfo {
@@ -201,12 +201,12 @@ export class MccTreeCanvas extends TreeCanvas {
       ctx.lineWidth = 2.5;
       ctx.fill();
       ctx.stroke();
-      if (h.label) {
-        const lx = x + HIGHLIGHT_RADIUS + TIP_LABEL_OFFSET_X;
-        ctx.textBaseline = "middle";
-        ctx.fillStyle = h.color;
-        ctx.fillText(`${h.label} (${toDateString(this.nodeTimes[h.nodeIndex])})`, lx, y);
-      }
+      // if (h.label) {
+      //   const lx = x + HIGHLIGHT_RADIUS + TIP_LABEL_OFFSET_X;
+      //   ctx.textBaseline = "middle";
+      //   ctx.fillStyle = h.color;
+      //   ctx.fillText(`${h.label}`, lx, y);
+      // }
     }
     ctx.restore();
   }
