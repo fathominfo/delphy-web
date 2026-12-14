@@ -1,4 +1,5 @@
 import { jsPDF, Context2d } from "jspdf";
+import { PDF_FONT_SIZE } from "../mccexporter";
 // import {MD500FontFile} from '../lib/mdsystem-500.js';
 // import {MD700FontFile} from '../lib/mdsystem-700.js';
 // console.debug("jsPdf font files", MD500FontFile, MD700FontFile);
@@ -113,7 +114,7 @@ export class PdfCanvas {
     }
   }
 
-  drawTitle(title: string, x = 0, y = 0, fontSize = 24, fontWeight = 700) {
+  drawTitle(title: string, x = 0, y = 0, fontSize = PDF_FONT_SIZE.h1, fontWeight = 700) {
     this.ctx.fillStyle = UI_COLORS.title;
     this.doc.setFont("MDSystem", `${fontWeight}`);
     this.doc.setFontSize(fontSize);

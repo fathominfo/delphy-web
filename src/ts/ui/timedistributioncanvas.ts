@@ -1,3 +1,4 @@
+import { PDF_FONT_SIZE } from '../mccexporter';
 import {MONTHS_SHORT, toDateString, toDateTokens, toFullDateString} from '../pythia/dates';
 import { PdfCanvas } from '../util/pdfcanvas';
 import {CHART_TEXT_FONT, CHART_TEXT_SIZE, UNSET, constrain, getNiceDateInterval, getPercentLabel, measureText, resizeCanvas} from './common';
@@ -138,23 +139,31 @@ export class TimeDistributionCanvas {
   }
 
   labelMedianStatic(ds: DistributionSeries, index: number) {
-    const { ctx, width, drawWidth, xheight } = this;
+    const { ctx, drawWidth, xheight } = this;
     const { distribution, color } = ds;
-
-    const x = this.xFor(distribution.medianKDE, drawWidth);
-    const label = `${ds.name}: ${toFullDateString(distribution.medianKDE)}`;
+    const medianDate = distribution.range === 0 ? distribution.median : distribution.medianKDE;
+    const x = this.xFor(medianDate, drawWidth);
+    const label = `${ds.name}: ${toFullDateString(medianDate)}`;
     const labelY = margin.top + index * LABEL_ROW_HEIGHT;
 
     ctx.fillStyle = color;
     ctx.strokeStyle = color;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
-    ctx.font = CHART_TEXT_FONT;
+    ctx.font = `500 ${PDF_FONT_SIZE.small}px MDSystem, Roboto, sans-serif`;
     ctx.fillText(label, x, labelY);
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(x, xheight);
-    ctx.lineTo(x, labelY + LABEL_ROW_HEIGHT - 2);
+    const top = labelY + LABEL_ROW_HEIGHT - 2;
+    ctx.lineTo(x, top);
+
+    if (distribution.range === 0) {
+      ctx.lineTo(x - 4, top + 4);
+      ctx.moveTo(x, top);
+      ctx.lineTo(x + 4, top + 4);
+      ctx.stroke();
+    }
     ctx.stroke();
   }
 
@@ -218,7 +227,7 @@ export class TimeDistributionCanvas {
   drawCertainty(ds: DistributionSeries) {
     const {ctx, drawWidth, xheight} = this;
     const {distribution, color} = ds;
-    const {medianKDE: medianDate} = distribution;
+    const {median: medianDate} = distribution; //was medianKDE, which is always(?) 0 for known samples [kz261214]
     const ogWidth = ctx.lineWidth;
     const dateLabel = toFullDateString(medianDate);
     const textMetrics = measureText(ctx, dateLabel);
@@ -363,14 +372,14 @@ export class TimeDistributionCanvas {
     }
   }
 
-  drawBaseline() {
+  drawBaseline(startX = 0) {
     const {ctx, drawWidth, xheight} = this;
 
     ctx.globalAlpha = 0.2;
     ctx.lineWidth = 2;
     ctx.strokeStyle = `${LINE_COLOR} 1)`;
     ctx.beginPath();
-    ctx.moveTo(0, xheight);
+    ctx.moveTo(startX, xheight);
     ctx.lineTo(drawWidth, xheight);
     ctx.stroke();
   }
@@ -446,15 +455,20 @@ export class TimeDistributionCanvas {
   drawPdf(canvas: PdfCanvas): void {
     const { series } = this;
     canvas.setAlpha(0.2);
-    this.drawBaseline();
     canvas.restoreAlpha();
+    let earliestX = 0;
     series.forEach((ds, i) => {
       if (ds.distribution.range > 0) {
+        const startX = this.xFor(ds.distribution.bandValues[0], this.width);
+        if (startX < earliestX) {
+          earliestX = startX;
+        }
         this.drawDistribution(ds, canvas);
         canvas.doc.restoreGraphicsState();
       }
       this.labelMedianStatic(ds, i);
     });
+    this.drawBaseline(earliestX);
     this.drawTimeAxis();
   }
 

@@ -12,47 +12,98 @@ import { MccTreeCanvas, NodeHighlight } from "./ui/mcctreecanvas";
 import { PdfCanvas } from "./util/pdfcanvas";
 import { toFullDateString } from "./pythia/dates";
 import { DistributionSeries, TimeDistributionCanvas, margin as timeDistMargin } from "./ui/timedistributioncanvas";
-import {
-  Pdf, ExportFormat, ExportOptions, Rect, PageLayout,
-  LegendLayout, LegendSpec, drawLegend, drawFrom, FONT_FAMILY, CanvasCtx, LAYOUT,
-  computePageLayout, layoutLegend, PDF_FONTS, PAGE, downloadUrl
-} from "./export"
+import { ExportFormat, ExportOptions, downloadUrl } from "./export"
 
+const FONT_FAMILY = "MDSystem";
+
+const PDF_FONTS: Array<[path: string, family: string, weight: string]> = [
+  ["/assets/fonts/roboto/roboto-bold.ttf", "Roboto", "700"],
+  ["/assets/fonts/roboto/roboto-medium.ttf", "Roboto", "500"],
+  ["/assets/fonts/MDSystemStandard/MDSystem-Bold.ttf", FONT_FAMILY, "700"],
+  ["/assets/fonts/MDSystemStandard/MDSystem-Medium.ttf", FONT_FAMILY, "500"],
+  ["/assets/fonts/MDSystemStandard/MDSystem-Regular.ttf", FONT_FAMILY, "400"],
+];
+type PrintBbox = { x: number; y: number; width: number; height: number };
+
+type Pdf = { canvas: PdfCanvas; ctx: Context2d };
+type CanvasCtx = Context2d | CanvasRenderingContext2D;
 
 type NodeSlot = 0 | 1 | 2;
 type SelectedNode = { index: number; slot: NodeSlot };
 type TextRun = { text: string; bold: boolean };
+
+type LegendItem = { label: string; color: string };
+type LegendSpec = { heading: string; items: LegendItem[] };
+interface LegendLayout extends LegendSpec {
+  columnWidth: number;
+  rowsPerColumn: number;
+  columns: number;
+  width: number;
+  height: number;
+  fits: boolean;
+}
+
+type PageLayout = {
+  area: PrintBbox;
+  tree: PrintBbox;
+  zoom: PrintBbox | null;
+  side: PrintBbox;
+  charts: {
+    tree: PrintBbox;
+    zoom: PrintBbox | null;
+    labelY: number;
+    separatorY: number;
+  } | null;
+};
+
+const PNG = {
+  width: 800,
+  height: 1200,
+  margin: { top: 20, bottom: 20, left: 20, right: 20 },
+  scale: 3,
+};
+
+const PDF_PAGE = {
+  width: 1224,
+  height: 792,
+  margin: { top: 60, bottom: 40, left: 80, right: 80 },
+  padding: 10,
+};
+
+
 export const PDF_FONT_SIZE = {
-  h1: 24,
-  h2: 20,
-  h3: 18,
+  h1: 20,
+  h2: 18,
+  h3: 16,
   body: 16,
-  small: 12
+  legend: 14,
+  small: 11
 };
 
-const NODE_INFO = {
-  title: "Selected Nodes",
-  titleHeight: PDF_FONT_SIZE.h3 + PAGE.padding * 2,
-  blockGap: PAGE.padding * 2,
-  lineCount: 3,
-  lineHeight: PDF_FONT_SIZE.body + 6,
-  headingGap: 4,
-  markerRadius: 4,
-  markerLineWidth: 2.5,
-  textIndent: 12,
+const LAYOUT = {
+  columnGap: 40,
+  side: {
+    legendGap: 40,
+  },
+  zoomed: {
+    spans: { side: 2, tree: 3, zoom: 3 },
+    rightTrim: 80,
+  },
+
+  unzoomed: {
+    gridColumns: 12,
+    spans: { side: 5, tree: 7 },
+  },
+
+  bottomChart: {
+    height: 80,
+    gap: 10,
+    plotOffsetY: -PDF_PAGE.padding * 3,
+    separatorOffsetY: -PDF_PAGE.padding * 3,
+    separatorColor: "rgb(220,220,220)",
+    titleLineGap: 4,
+  },
 };
-
-const MINIMAP = {
-  minBoxSize: 1,
-  veilColor: [255, 255, 255] as [number, number, number],
-  veilAlpha: 0.55,
-  boxColor: "#62a6ee",
-  boxLineWidth: 1.5,
-};
-
-const ZOOM_CLIP = { widthFactor: 1.2, heightFactor: 0.95 };
-
-const ROOT_SERIES_COLOR = "rgba(80,80,80,1)";
 
 const NODE_SLOTS = [
   { label: "Node A", seriesId: "node-a", display: DisplayNode.node1 },
@@ -61,11 +112,33 @@ const NODE_SLOTS = [
 ] as const;
 const MRCA_SLOT = 2;
 
-const PNG = {
-  width: 800,
-  height: 1200,
-  margin: { top: 20, bottom: 20, left: 20, right: 20 },
-  scale: 3,
+const NODE_INFO = {
+  titleHeight: PDF_FONT_SIZE.h3 + PDF_PAGE.padding,
+  blockGap: PDF_PAGE.padding * 2,
+  lineCount: 3,
+  lineHeight: PDF_FONT_SIZE.body + 3,
+  headingGap: 4,
+  markerRadius: 4,
+  markerLineWidth: 2.5,
+  textIndent: 12,
+};
+
+const LEGEND = {
+  fontSize: PDF_FONT_SIZE.legend,
+  headingHeight: 30,
+  lineHeight: 22,
+  swatch: 12,
+  swatchGap: 8,
+  columnGap: 20,
+  swatchYShift: 2,
+};
+
+const UNZOOMEDTREE = {
+  minBoxSize: 1,
+  fillColor: [255, 255, 255] as [number, number, number],
+  fillAlpha: 0.55,
+  boxColor: "#62a6ee",
+  boxLineWidth: 1.5,
 };
 
 export class MccExporter {
@@ -88,10 +161,8 @@ export class MccExporter {
     this.mccRef = this.pythia.getMcc();
     this.mcc = this.mccRef.getMcc();
 
-    // The export might color branches differently from the on-screen view, so
-    // override the shared config temporarily and always put it back
     const onScreenColorOption = this.mccConfig.colorOption;
-    this.mccConfig.colorOption = this.resolveColorOption();
+    this.mccConfig.colorOption = this.getColorOption();
 
     try {
       switch (format) {
@@ -122,7 +193,7 @@ export class MccExporter {
     return verticalZoom > 1 || horizontalZoom > 1;
   }
 
-  private resolveColorOption(): ColorOption {
+  private getColorOption(): ColorOption {
     switch (this.options.colorOption) {
     case "metadata": return ColorOption.metadata;
     case "credibility": return ColorOption.confidence;
@@ -170,7 +241,7 @@ export class MccExporter {
   // ----- PDF -----------------------------------------------------------------
 
   private async exportPDF(): Promise<void> {
-    const canvas = new PdfCanvas(PAGE.width, PAGE.height, "landscape");
+    const canvas = new PdfCanvas(PDF_PAGE.width, PDF_PAGE.height, "landscape");
     const pdf: Pdf = { canvas, ctx: canvas.getContext() };
 
     await Promise.all(PDF_FONTS.map(([path, family, weight]) => canvas.addFont(path, family, weight)));
@@ -181,49 +252,125 @@ export class MccExporter {
     canvas.save(`delphy-${getTimestampString()}.pdf`);
   }
 
+
+  private makeLayout(input: { hasSelection: boolean; hasLegend: boolean; zoomed: boolean }): PageLayout {
+    const { hasSelection, hasLegend, zoomed } = input;
+    const { margin, padding } = PDF_PAGE;
+    const { columnGap } = LAYOUT;
+
+    // --- printable area ---
+    const area: PrintBbox = {
+      x: margin.left,
+      y: margin.top + padding * 2,
+      width: PDF_PAGE.width - margin.left - margin.right,
+      height: PDF_PAGE.height - margin.top - margin.bottom - padding * 2,
+    };
+
+    const chartHeight = hasSelection ? LAYOUT.bottomChart.height : 0;
+    const chartGap = hasSelection ? LAYOUT.bottomChart.gap : 0;
+    const bodyHeight = area.height - chartHeight - chartGap;
+    const chartTop = area.y + bodyHeight + chartGap;
+
+    // --- side panel | tree | zoomed tree  ---
+    const hasSide = hasSelection || hasLegend;
+
+    let sideWidth = 0;
+    let treeWidth: number;
+    let zoomWidth = 0;
+    let groupX = area.x;
+
+    if (zoomed) {
+      const { spans } = LAYOUT.zoomed;
+      const active = [hasSide ? spans.side : 0, spans.tree, spans.zoom];
+      const gaps = active.filter(s => s > 0).length - 1;
+      const unit = (area.width - gaps * columnGap) / active.reduce((a, b) => a + b, 0);
+      [sideWidth, treeWidth, zoomWidth] = active.map(s => s * unit);
+    } else {
+      const { gridColumns, spans } = LAYOUT.unzoomed;
+      const unit = (area.width - columnGap) / gridColumns;
+      sideWidth = hasSide ? spans.side * unit : 0;
+      treeWidth = spans.tree * unit;
+      if (!hasSide) groupX = area.x + (area.width - treeWidth) / 2;
+    }
+    const sideGap = sideWidth > 0 ? columnGap : 0;
+
+    const side: PrintBbox = { x: groupX, y: area.y, width: sideWidth, height: bodyHeight };
+
+    const tree: PrintBbox = {
+      x: groupX + sideWidth + sideGap,
+      y: area.y,
+      width: treeWidth,
+      height: bodyHeight,
+    };
+
+    const zoom: PrintBbox | null = zoomed
+      ? {
+        x: tree.x + tree.width + columnGap,
+        y: area.y,
+        width: zoomWidth - LAYOUT.zoomed.rightTrim,
+        height: bodyHeight,
+      }
+      : null;
+
+    // --- bottom distribution charts ---
+    let charts: PageLayout["charts"] = null;
+    if (hasSelection) {
+      const plotY = chartTop + LAYOUT.bottomChart.plotOffsetY;
+      charts = {
+        tree: { x: tree.x, y: plotY, width: tree.width, height: chartHeight },
+        zoom: zoom ? { x: zoom.x, y: plotY, width: zoom.width, height: chartHeight } : null,
+        labelY: chartTop,
+        separatorY: area.y + bodyHeight + chartGap / 2 + LAYOUT.bottomChart.separatorOffsetY,
+      };
+    }
+
+    return { area, tree, zoom, side, charts };
+  }
+
+
   private drawMainPage(pdf: Pdf): LegendLayout | null {
-    const layout = computePageLayout({
+    const layout = this.makeLayout({
       hasSelection: this.hasSelection,
       hasLegend: this.mccConfig.colorOption !== ColorOption.none,
       zoomed: this.isZoomed,
     });
 
-    pdf.canvas.drawTitle(PAGE.title, PAGE.margin.left, PAGE.margin.top, PDF_FONT_SIZE.h1);
-
+    pdf.canvas.drawTitle("Maximum Clade Credibility Tree", layout.tree.x, PDF_PAGE.margin.top, PDF_FONT_SIZE.h1);
     const overview = this.drawOverviewTree(pdf, layout.tree);
-    const zoomed = layout.zoom ? this.drawZoomedTree(pdf, layout.zoom, overview, layout.tree) : null;
-
-    if (layout.charts) this.drawTimeCharts(pdf, layout, overview, zoomed);
-
-    return this.drawSidePanel(pdf, layout, overview, zoomed);
+    let zoomedTreeCanvas = null;
+    if (layout.zoom) {
+      pdf.canvas.drawTitle("Selected Area", layout.zoom.x, PDF_PAGE.margin.top, PDF_FONT_SIZE.h1);
+      zoomedTreeCanvas = this.drawZoomedTree(pdf, layout.zoom, overview, layout.tree);
+    }
+    if (layout.charts) this.drawTimeCharts(pdf, layout, overview, zoomedTreeCanvas);
+    return this.drawSidePanel(pdf, layout, overview, zoomedTreeCanvas);
   }
 
   private drawLegendPage(pdf: Pdf, legend: LegendLayout): void {
-    const { margin, padding } = PAGE;
+    const { margin, padding } = PDF_PAGE;
     pdf.canvas.addPage();
-    pdf.canvas.drawTitle("Legend", margin.left, margin.top, PDF_FONT_SIZE.h1);
     drawLegend(pdf, legend, margin.left, margin.top + padding * 2);
   }
 
   // ----- trees ---------------------------------------------------------------
 
-  private newTreeCanvas(pdf: Pdf, rect: Rect): MccTreeCanvas {
+  private newTreeCanvas(pdf: Pdf, rect: PrintBbox): MccTreeCanvas {
     const tree = new MccTreeCanvas(pdf.canvas, pdf.ctx);
     tree.width = rect.width;
     tree.height = rect.height;
     return tree;
   }
 
-  private drawOverviewTree(pdf: Pdf, rect: Rect): MccTreeCanvas {
+  private drawOverviewTree(pdf: Pdf, rect: PrintBbox): MccTreeCanvas {
     const tree = this.newTreeCanvas(pdf, rect);
     drawFrom(pdf.ctx, rect.x, rect.y, () => {
       this.drawTree(tree, false, pdf.canvas);
-      this.drawNodeMarkers(pdf.ctx, tree);
+      if (!this.isZoomed) this.drawNodeMarkers(pdf.ctx, tree);
     });
     return tree;
   }
 
-  private drawZoomedTree(pdf: Pdf, rect: Rect, overview: MccTreeCanvas, overviewRect: Rect): MccTreeCanvas {
+  private drawZoomedTree(pdf: Pdf, rect: PrintBbox, overview: MccTreeCanvas, overviewRect: PrintBbox): MccTreeCanvas {
     const { canvas, ctx } = pdf;
     const zoomed = this.newTreeCanvas(pdf, rect);
 
@@ -236,24 +383,23 @@ export class MccExporter {
       zoomed.drawTipLabels(canvas, FONT_FAMILY, this.getHighlights(zoomed), !tipsTooClose);
     });
 
-    this.drawMiniMapSelection(pdf, overview, zoomed, overviewRect);
-    drawFrom(ctx, overviewRect.x, overviewRect.y, () => this.drawNodeMarkers(ctx, overview));
-
+    this.drawSelectedAreaOnUnzoomedTree(pdf, overview, zoomed, overviewRect);
+    drawFrom(ctx, overviewRect.x, overviewRect.y, () => this.drawNodeMarkers(ctx, overview, 2.5));
     return zoomed;
   }
 
-  private drawMiniMapSelection(pdf: Pdf, overview: MccTreeCanvas, zoomed: MccTreeCanvas, overviewRect: Rect): void {
+  private drawSelectedAreaOnUnzoomedTree(pdf: Pdf, overview: MccTreeCanvas, zoomed: MccTreeCanvas, overviewRect: PrintBbox): void {
     const { canvas, ctx } = pdf;
     const bounds = zoomed.getZoomBoundsNormalized();
     const treeArea = overview.getTreeArea();
 
-    const w = Math.max(MINIMAP.minBoxSize, bounds.width * treeArea.width);
-    const h = Math.max(MINIMAP.minBoxSize, bounds.height * treeArea.height);
+    const w = Math.max(UNZOOMEDTREE.minBoxSize, bounds.width * treeArea.width);
+    const h = Math.max(UNZOOMEDTREE.minBoxSize, bounds.height * treeArea.height);
     const x = Math.min(treeArea.x + bounds.x * treeArea.width, treeArea.x + treeArea.width - w);
     const y = Math.min(treeArea.y + bounds.y * treeArea.height, treeArea.y + treeArea.height - h);
 
     canvas.fillRectWithAlpha(
-      overviewRect.x, overviewRect.y, overview.width, overview.height, MINIMAP.veilColor, MINIMAP.veilAlpha
+      overviewRect.x, overviewRect.y, overview.width, overview.height, UNZOOMEDTREE.fillColor, UNZOOMEDTREE.fillAlpha
     );
 
     drawFrom(ctx, overviewRect.x, overviewRect.y, () => {
@@ -265,8 +411,8 @@ export class MccExporter {
       this.drawTree(overview, false, canvas);
       ctx.restore();
 
-      ctx.strokeStyle = MINIMAP.boxColor;
-      ctx.lineWidth = MINIMAP.boxLineWidth;
+      ctx.strokeStyle = UNZOOMEDTREE.boxColor;
+      ctx.lineWidth = UNZOOMEDTREE.boxLineWidth;
       ctx.strokeRect(x, y, w, h);
     });
   }
@@ -299,7 +445,7 @@ export class MccExporter {
     if (zoom) {
       const ctx = pdfCanvas.getContext();
       ctx.beginPath();
-      ctx.rect(0, 0, treeCanvas.width + LAYOUT.zoomed.rightTrim, treeCanvas.height * ZOOM_CLIP.heightFactor);
+      ctx.rect(0, 0, treeCanvas.width + LAYOUT.zoomed.rightTrim, treeCanvas.height * 0.95);
       ctx.clip();
     }
     treeCanvas.draw(minDate, maxDate, timelineIndices, pdfCanvas);
@@ -307,9 +453,9 @@ export class MccExporter {
 
   // ----- selected nodes: markers & highlights --------------------------------
 
-  private drawNodeMarkers(ctx: CanvasCtx, tree: MccTreeCanvas): void {
+  private drawNodeMarkers(ctx: CanvasCtx, tree: MccTreeCanvas, radius = 4): void {
     for (const { index, slot } of this.selection) {
-      tree.highlightNode(ctx as Context2d, index, getNodeColor(NODE_SLOTS[slot].display), slot === MRCA_SLOT);
+      tree.highlightNode(ctx as Context2d, index, getNodeColor(NODE_SLOTS[slot].display), slot === MRCA_SLOT, radius);
     }
   }
 
@@ -325,8 +471,9 @@ export class MccExporter {
     });
   }
 
-  // ----- side: legend + selected node info ----------------------------
-  /** returns a legend layout if the legend had to be moved to its own page */
+  // ----- left: legend + selected node info ----------------------------
+
+  //returns a legend layout if the legend had to be moved to its own page
   private drawSidePanel(
     pdf: Pdf, layout: PageLayout, overview: MccTreeCanvas, zoomed: MccTreeCanvas | null
   ): LegendLayout | null {
@@ -334,28 +481,31 @@ export class MccExporter {
     let overflowLegend: LegendLayout | null = null;
 
     let legend: LegendLayout | null = null;
-    const spec = side.width > 0 ? this.legendSpec(zoomed ?? overview) : null;
+    const spec = side.width > 0 ? this.legendSpec(overview) : null; // always draw full set of legends, for now
+    const nodeInfoHeight = this.nodesInfoHeight();
     if (spec) {
-      const candidate = layoutLegend(pdf.canvas, spec, side.width);
-      const spaceNeededBelow = this.hasSelection ? this.nodesInfoHeight() + LAYOUT.side.legendGap : 0;
-      if (candidate.height <= side.height - spaceNeededBelow) {
+      const spaceNeededBelow = this.hasSelection ? nodeInfoHeight + LAYOUT.side.legendGap : 0;
+      const availableHeight = side.height - spaceNeededBelow;
+
+      const candidate = layoutLegend(pdf.canvas, spec, side.width, availableHeight);
+      if (candidate.fits) {
         legend = candidate;
       } else {
-        overflowLegend = layoutLegend(pdf.canvas, spec, area.width);
+        overflowLegend = layoutLegend(pdf.canvas, spec, area.width, area.height);
       }
     }
-    let cursorY = side.y + 20;
+    let cursorY = PDF_PAGE.margin.top;
+
+    if (this.hasSelection) {
+      this.drawNodesInfo(pdf, overview, side.x, cursorY);
+      cursorY += nodeInfoHeight + LAYOUT.side.legendGap;
+    }
 
     if (legend) {
       drawLegend(pdf, legend, side.x, cursorY);
-      cursorY += legend.height + LAYOUT.side.legendGap;
-    }
-    if (this.hasSelection) {
-      this.drawNodesInfo(pdf, overview, side.x, cursorY);
     }
     return overflowLegend;
   }
-
   private legendSpec(tree: MccTreeCanvas): LegendSpec | null {
     const { colorOption, metadataField, confidenceThreshold } = this.mccConfig;
 
@@ -383,9 +533,8 @@ export class MccExporter {
   }
 
   // ----- selected nodes: text blocks -----------------------------------------
-
   private get nodeBlockHeight(): number {
-    return PDF_FONT_SIZE.h2 + NODE_INFO.headingGap + NODE_INFO.lineHeight * NODE_INFO.lineCount;
+    return PDF_FONT_SIZE.h3 + NODE_INFO.headingGap + NODE_INFO.lineHeight * NODE_INFO.lineCount;
   }
 
   private nodesInfoHeight(): number {
@@ -396,7 +545,7 @@ export class MccExporter {
 
   private drawNodesInfo(pdf: Pdf, tree: MccTreeCanvas, x: number, y: number): void {
     const confidence = this.mccRef.getNodeConfidence();
-    pdf.canvas.drawTitle(NODE_INFO.title, x, y + PDF_FONT_SIZE.h3, PDF_FONT_SIZE.h3);
+    pdf.canvas.drawTitle("Selected Nodes", x, PDF_PAGE.margin.top);
 
     const rowHeight = this.nodeBlockHeight + NODE_INFO.blockGap;
     this.selection.forEach((node, row) => {
@@ -505,17 +654,17 @@ export class MccExporter {
       ctx.restore();
     }
 
-    // Separator line
-    ctx.save();
-    ctx.strokeStyle = LAYOUT.bottomChart.separatorColor;
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(area.x, charts.separatorY);
-    ctx.lineTo(area.x + area.width, charts.separatorY);
-    ctx.stroke();
-    ctx.restore();
-    pdf.canvas.drawTitle(LAYOUT.bottomChart.title, side.x, charts.labelY + PDF_FONT_SIZE.h3);
-
+    // separator line
+    // ctx.save();
+    // ctx.strokeStyle = LAYOUT.bottomChart.separatorColor;
+    // ctx.lineWidth = 1;
+    // ctx.beginPath();
+    // ctx.moveTo(area.x, charts.separatorY);
+    // ctx.lineTo(area.x + area.width, charts.separatorY);
+    // ctx.stroke();
+    // ctx.restore();
+    pdf.canvas.drawTitle("Time Distribution and KDE Median", side.x, charts.labelY + PDF_FONT_SIZE.h3);
+    pdf.canvas.drawTitle("of selected node(s)", side.x, charts.labelY + PDF_FONT_SIZE.h3 * 2, PDF_FONT_SIZE.body, 500);
   }
 
   private buildDistribution(): { series: DistributionSeries[]; minDate: number; maxDate: number } {
@@ -523,7 +672,7 @@ export class MccExporter {
     const rootIndex = mcc.getRootIndex();
     const timesOf = (nodeIndex: number): number[] => pythia.getNodeTimeDistribution(nodeIndex, mcc);
 
-    const series = [new DistributionSeries("Root", timesOf(rootIndex), "root", ROOT_SERIES_COLOR)];
+    const series = [new DistributionSeries("Root", timesOf(rootIndex), "root", "rgba(80,80,80,1)")];
     for (const { index, slot } of this.selection) {
       const { label, seriesId, display } = NODE_SLOTS[slot];
       series.push(new DistributionSeries(label, timesOf(index), seriesId, getNodeColor(display)));
@@ -532,7 +681,7 @@ export class MccExporter {
   }
 
   private drawTimeDistribution(
-    pdf: Pdf, series: DistributionSeries[], minDate: number, maxDate: number, plot: Rect
+    pdf: Pdf, series: DistributionSeries[], minDate: number, maxDate: number, plot: PrintBbox
   ): void {
     const { canvas, ctx } = pdf;
     drawFrom(ctx, plot.x - 0.5, plot.y, () => {
@@ -543,4 +692,77 @@ export class MccExporter {
       chart.drawPdf(canvas);
     });
   }
+}
+
+// --------- helpers ------------
+function drawFrom(ctx: CanvasCtx, x: number, y: number, draw: () => void): void {
+  ctx.save();
+  ctx.translate(x, y);
+  draw();
+  ctx.restore();
+}
+
+
+function drawLegend({ canvas, ctx }: Pdf, legend: LegendLayout, x: number, y: number): void {
+  ctx.save();
+  ctx.textBaseline = "alphabetic";
+  ctx.fillStyle = "#000";
+
+  const { margin, padding } = PDF_PAGE;
+  canvas.drawTitle("Legend", margin.left, y);
+  canvas.setFont(FONT_FAMILY, "700");
+  canvas.setFontSize(PDF_FONT_SIZE.h3);
+  y += PDF_FONT_SIZE.h1 + padding;
+  ctx.fillText(legend.heading, x, y);
+
+  canvas.setFont(FONT_FAMILY, "400");
+  canvas.setFontSize(LEGEND.fontSize);
+
+  legend.items.forEach((item, i) => {
+    const column = Math.floor(i / legend.rowsPerColumn);
+    const row = i % legend.rowsPerColumn;
+    const colX = x + column * legend.columnWidth;
+    const baseline = y + LEGEND.headingHeight + row * LEGEND.lineHeight;
+
+    ctx.fillStyle = item.color;
+    ctx.fillRect(colX, baseline - LEGEND.swatch + LEGEND.swatchYShift, LEGEND.swatch, LEGEND.swatch);
+    ctx.fillStyle = "#000";
+    ctx.fillText(item.label, colX + LEGEND.swatch + LEGEND.swatchGap, baseline);
+  });
+  ctx.restore();
+}
+
+
+function layoutLegend(
+  canvas: PdfCanvas, spec: LegendSpec, maxWidth: number, maxHeight: number
+): LegendLayout {
+  canvas.setFont(FONT_FAMILY, "400");
+  canvas.setFontSize(LEGEND.fontSize);
+
+  const count = spec.items.length;
+  const widestLabel = Math.max(...spec.items.map(item => canvas.getTextWidth(item.label)), 0);
+  const columnWidth = LEGEND.swatch + LEGEND.swatchGap + widestLabel + LEGEND.columnGap;
+
+  // 3 columns max
+  const maxColumns = Math.min(3, Math.max(1, Math.floor((maxWidth + LEGEND.columnGap) / columnWidth)));
+
+  const maxRows = Math.max(1, Math.floor((maxHeight - LEGEND.headingHeight) / LEGEND.lineHeight));
+  let rowsPerColumn = Math.max(1, Math.min(count, maxRows));
+  let columns = Math.max(1, Math.ceil(count / rowsPerColumn));
+  const fits = columns <= maxColumns;
+
+  if (!fits) {
+    columns = maxColumns;
+    rowsPerColumn = Math.max(1, Math.ceil(count / columns));
+  }
+
+  return {
+    ...spec,
+    columnWidth,
+    rowsPerColumn,
+    columns,
+    fits,
+    width: columns * columnWidth - LEGEND.columnGap,
+    height: LEGEND.headingHeight + rowsPerColumn * LEGEND.lineHeight,
+  };
 }

@@ -144,13 +144,13 @@ export class MccTreeCanvas extends TreeCanvas {
   }
 
 
-  highlightNode(ctx: Context2d | CanvasRenderingContext2D, nodeIndex: number, color: string, mrca = false) {
+  highlightNode(ctx: Context2d | CanvasRenderingContext2D, nodeIndex: number, color: string, mrca = false, radius: number = HIGHLIGHT_RADIUS) {
     const x = this.getZoomX(this.nodeTimes[nodeIndex]),
       y = this.getZoomY(nodeIndex);
     ctx.strokeStyle = color;
-    ctx.lineWidth = 2.5;
+    ctx.lineWidth = radius / 1.6;
     ctx.beginPath();
-    ctx.arc(x, y, HIGHLIGHT_RADIUS, 0, Math.PI * 2, false);
+    ctx.arc(x, y, radius, 0, Math.PI * 2, false);
     ctx.fillStyle = mrca ? color : "rgb(255,255,255)";
     ctx.fill();
     ctx.stroke();
