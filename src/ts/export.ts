@@ -1,11 +1,17 @@
 import { SharedState } from "./sharedstate";
-import { MccExporter } from "./mccexporter"
+import { MccExporter } from "./mccexporter";
 
 export type ExportFormat = "pdf" | "png" | "newick";
 type ExportColorOption = "none" | "metadata" | "credibility";
 export type ExportOptions = {
   colorOption: ExportColorOption;
   branchWidthByTips: boolean;
+};
+
+const EXPORT_BUTTON_IDS: Record<ExportFormat, string> = {
+  png: "export-png-btn",
+  pdf: "export-pdf-btn",
+  newick: "export-newick-btn",
 };
 
 // ------ web UI --------------
@@ -18,90 +24,102 @@ export function downloadUrl(href: string, filename: string): void {
   setTimeout(() => a.remove(), 10000);
 }
 
-export function setupDownload(sharedState: SharedState): void {
-  const downloadBtn = document.querySelector(".nav-download-button") as HTMLButtonElement;
-  const menu = document.querySelector(".mcc-download-menu") as HTMLDivElement;
-  const form = document.querySelector("#mcc-download-form") as HTMLFormElement;
+export function setupDownload(sharedState: SharedState, container: HTMLElement): () => void {
+  const toggleBtn = container.querySelector(".toggle") as HTMLButtonElement;
+  const panel = container.querySelector(".mcc-options-panel") as HTMLDivElement;
+  if (!toggleBtn || !panel) {
+    throw new Error("mcc-display-options is missing its toggle button or options panel");
+  }
 
-  setupMenuToggle(downloadBtn, menu, sharedState);
-  setupBranchOptionsToggle(form);
-  setupSubmit(form, sharedState);
+  const disposeToggle = setupPanelToggle(container, toggleBtn, panel, sharedState);
+  setupExportButtons(panel, sharedState);
+  return disposeToggle;
 }
 
-function setupMenuToggle(button: HTMLButtonElement, menu: HTMLDivElement, sharedState: SharedState): void {
+function getColorRadios(panel: HTMLElement): HTMLInputElement[] {
+  return Array.from(
+    panel.querySelectorAll<HTMLInputElement>('input[name="mcc-opt--color"]')
+  );
+}
+
+function setupPanelToggle(
+  container: HTMLElement,
+  button: HTMLButtonElement,
+  panel: HTMLDivElement,
+  sharedState: SharedState
+): () => void {
   button.addEventListener("click", () => {
     // color by metadata only makes sense if metadata is loaded
     const hasMetadata = !!sharedState.mccConfig.metadataField;
-    const metadataRadio = menu.querySelector("#metadata-radio") as HTMLInputElement;
-    metadataRadio.disabled = !hasMetadata;
-    metadataRadio.parentElement?.classList.toggle("disabled", !hasMetadata);
-    if (!hasMetadata) metadataRadio.checked = false;
+    const radios = getColorRadios(panel);
+    const metadataRadio = radios.find(r => r.value === "metadata");
+    const credibilityRadio = radios.find(r => r.value === "confidence");
+
+    if (metadataRadio) {
+      metadataRadio.disabled = !hasMetadata;
+      metadataRadio.parentElement?.classList.toggle("disabled", !hasMetadata);
+      if (!hasMetadata && metadataRadio.checked && credibilityRadio) {
+        metadataRadio.checked = false;
+        credibilityRadio.checked = true;
+        credibilityRadio.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+    }
 
     button.classList.toggle("active");
-    menu.classList.toggle("expanded");
+    panel.classList.toggle("expanded");
   });
 
-  document.addEventListener("click", (event) => {
-    if (!menu.classList.contains("expanded")) return;
-    const target = event.target as Node;
-    if (menu.contains(target) || button.contains(target)) return;
-    menu.classList.remove("expanded");
+  const onDocClick = (event: MouseEvent) => {
+    if (!panel.classList.contains("expanded")) return;
+    if (container.contains(event.target as Node)) return;
+    panel.classList.remove("expanded");
     button.classList.remove("active");
-  });
-}
-
-function setupBranchOptionsToggle(form: HTMLFormElement): void {
-  const newickRadio = form.querySelector("#export-newick-radio") as HTMLInputElement;
-  const colorBranches = form.querySelector("#color-branches") as HTMLFieldSetElement;
-  const branchWidthInput = form.querySelector("#branch-stroke-width") as HTMLInputElement;
-
-  const setDisabled = (disabled: boolean) => {
-    colorBranches.querySelectorAll("input").forEach(el => { el.disabled = disabled; });
-    colorBranches.querySelectorAll("label").forEach(el => el.classList.toggle("disabled", disabled));
-
-    branchWidthInput.disabled = disabled;
-    const wrapper = branchWidthInput.closest(".export-options-checkbox");
-    wrapper?.classList.toggle("disabled", disabled);
-    wrapper?.querySelectorAll("label").forEach(el => el.classList.toggle("disabled", disabled));
   };
-
-  const sync = () => setDisabled(newickRadio.checked);
-  form.querySelectorAll<HTMLInputElement>('input[name="export-format"]').forEach(radio => {
-    radio.addEventListener("change", sync);
-  });
-  sync();
+  document.addEventListener("click", onDocClick);
+  return () => document.removeEventListener("click", onDocClick);
 }
 
-function readExportForm(form: HTMLFormElement): { format: ExportFormat; options: ExportOptions } {
-  const data = new FormData(form);
-  const color = data.get("branch-color");
-  return {
-    format: (data.get("export-format") ?? "pdf") as ExportFormat,
-    options: {
-      colorOption: color === "metadata" || color === "credibility" ? color : "none",
-      branchWidthByTips: data.has("branch-width"),
-    },
-  };
+function readExportOptions(panel: HTMLElement, format: ExportFormat): ExportOptions {
+  //remove styling options for newick
+  if (format === "newick") {
+    return { colorOption: "none", branchWidthByTips: false };
+  }
+
+  const checked = getColorRadios(panel).find(r => r.checked && !r.disabled);
+  const colorOption: ExportColorOption =
+    checked?.value === "metadata" ? "metadata"
+      : checked?.value === "confidence" ? "credibility"
+        : "none";
+
+  return { colorOption, branchWidthByTips: false };
 }
 
-function setupSubmit(form: HTMLFormElement, sharedState: SharedState): void {
-  const submitBtn = form.querySelector('[type="submit"]') as HTMLButtonElement;
+function setupExportButtons(panel: HTMLElement, sharedState: SharedState): void {
+  const buttons = (Object.keys(EXPORT_BUTTON_IDS) as ExportFormat[]).map(format => ({
+    format,
+    el: panel.querySelector(`#${EXPORT_BUTTON_IDS[format]}`) as HTMLButtonElement,
+  }));
   let exporting = false;
 
-  form.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    if (exporting) return;
+  const setDisabled = (disabled: boolean) =>
+    buttons.forEach(({ el }) => { el.disabled = disabled; });
 
-    const { format, options } = readExportForm(form);
-    exporting = true;
-    submitBtn.disabled = true;
-    try {
-      await new MccExporter(options).export(format, sharedState);
-    } catch (err) {
-      console.error("Export failed: ", err);
-    } finally {
-      exporting = false;
-      submitBtn.disabled = false;
-    }
+  buttons.forEach(({ format, el }) => {
+    el.addEventListener("click", async (event) => {
+      event.preventDefault();
+      if (exporting) return;
+
+      exporting = true;
+      setDisabled(true);
+      try {
+        const options = readExportOptions(panel, format);
+        await new MccExporter(options).export(format, sharedState);
+      } catch (err) {
+        console.error("Export failed: ", err);
+      } finally {
+        exporting = false;
+        setDisabled(false);
+      }
+    });
   });
 }

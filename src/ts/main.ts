@@ -12,7 +12,6 @@ import { ConfigExport } from './ui/mccconfig';
 import { initErrors, setStage } from './errors';
 import { STAGES } from './constants';
 import { setQCPanel } from './ui/qcpanel';
-import { setupDownload } from './export';
 
 function onReady(p:Pythia):void {
   const viewButtons: NavLabel[] = [];
@@ -76,8 +75,6 @@ function onReady(p:Pythia):void {
       }
     }
   })
-
-  setupDownload(sharedState);
 
   const runCallback = ()=>{
     sharedState.setTipIds();
