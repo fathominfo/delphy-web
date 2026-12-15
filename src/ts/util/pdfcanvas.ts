@@ -8,7 +8,7 @@ type Orientation = "landscape" | "portrait"
 
 const UI_COLORS = {
   title: "#111",
-  footer:"#666"
+  footer:"#999"
 }
 export class PdfCanvas {
 
@@ -171,5 +171,3 @@ const base64Encode = (buffer:ArrayBuffer)=>{
   }
   return window.btoa(binary);
 }
-
-
