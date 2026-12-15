@@ -63,10 +63,10 @@ const PNG = {
   scale: 3,
 };
 
-const PDF_PAGE = {
+export const PDF_PAGE = {
   width: 1224,
   height: 792,
-  margin: { top: 60, bottom: 40, left: 80, right: 80 },
+  margin: { top: 60, bottom: 40, left: 70, right: 50 },
   padding: 10,
 };
 
@@ -80,19 +80,19 @@ export const PDF_FONT_SIZE = {
   small: 11
 };
 
-const LAYOUT = {
+export const LAYOUT = {
   columnGap: 40,
   side: {
     legendGap: 40,
   },
   zoomed: {
-    spans: { side: 2, tree: 3, zoom: 3 },
+    spans: { side: 2, tree: 2, zoom: 3 },
     rightTrim: 80,
   },
 
   unzoomed: {
     gridColumns: 12,
-    spans: { side: 5, tree: 7 },
+    spans: { side: 5, tree: 6 },
   },
 
   bottomChart: {
@@ -263,7 +263,7 @@ export class MccExporter {
       x: margin.left,
       y: margin.top + padding * 2,
       width: PDF_PAGE.width - margin.left - margin.right,
-      height: PDF_PAGE.height - margin.top - margin.bottom - padding * 2,
+      height: PDF_PAGE.height - margin.top - margin.bottom - padding,
     };
 
     const chartHeight = hasSelection ? LAYOUT.bottomChart.height : 0;
@@ -271,7 +271,7 @@ export class MccExporter {
     const bodyHeight = area.height - chartHeight - chartGap;
     const chartTop = area.y + bodyHeight + chartGap;
 
-    // --- side panel | tree | zoomed tree  ---
+    // --- tree | zoomed tree | side panel ---
     const hasSide = hasSelection || hasLegend;
 
     let sideWidth = 0;
@@ -281,10 +281,10 @@ export class MccExporter {
 
     if (zoomed) {
       const { spans } = LAYOUT.zoomed;
-      const active = [hasSide ? spans.side : 0, spans.tree, spans.zoom];
+      const active = [spans.tree, spans.zoom, hasSide ? spans.side : 0];
       const gaps = active.filter(s => s > 0).length - 1;
       const unit = (area.width - gaps * columnGap) / active.reduce((a, b) => a + b, 0);
-      [sideWidth, treeWidth, zoomWidth] = active.map(s => s * unit);
+      [treeWidth, zoomWidth, sideWidth] = active.map(s => s * unit);
     } else {
       const { gridColumns, spans } = LAYOUT.unzoomed;
       const unit = (area.width - columnGap) / gridColumns;
@@ -292,14 +292,12 @@ export class MccExporter {
       treeWidth = spans.tree * unit;
       if (!hasSide) groupX = area.x + (area.width - treeWidth) / 2;
     }
-    const sideGap = sideWidth > 0 ? columnGap : 0;
-
-    const side: PrintBbox = { x: groupX, y: area.y, width: sideWidth, height: bodyHeight };
+    const treeInset = hasSelection ? timeDistMargin.left : 0;
 
     const tree: PrintBbox = {
-      x: groupX + sideWidth + sideGap,
+      x: groupX + treeInset,
       y: area.y,
-      width: treeWidth,
+      width: treeWidth - treeInset,
       height: bodyHeight,
     };
 
@@ -308,25 +306,33 @@ export class MccExporter {
         x: tree.x + tree.width + columnGap,
         y: area.y,
         width: zoomWidth - LAYOUT.zoomed.rightTrim,
-        height: bodyHeight,
+        height: area.height + padding,
       }
       : null;
 
-    // --- bottom distribution charts ---
+    const prev = zoom
+      ? { right: zoom.x + zoom.width + LAYOUT.zoomed.rightTrim }
+      : { right: tree.x + tree.width };
+    const side: PrintBbox = {
+      x: prev.right + (sideWidth > 0 ? columnGap : 0),
+      y: area.y,
+      width: sideWidth,
+      height: bodyHeight,
+    };
+
     let charts: PageLayout["charts"] = null;
     if (hasSelection) {
       const plotY = chartTop + LAYOUT.bottomChart.plotOffsetY;
       charts = {
         tree: { x: tree.x, y: plotY, width: tree.width, height: chartHeight },
         zoom: zoom ? { x: zoom.x, y: plotY, width: zoom.width, height: chartHeight } : null,
-        labelY: chartTop,
+        labelY: plotY - padding,
         separatorY: area.y + bodyHeight + chartGap / 2 + LAYOUT.bottomChart.separatorOffsetY,
       };
     }
 
     return { area, tree, zoom, side, charts };
   }
-
 
   private drawMainPage(pdf: Pdf): LegendLayout | null {
     const layout = this.makeLayout({
@@ -336,13 +342,17 @@ export class MccExporter {
     });
 
     pdf.canvas.drawTitle("Maximum Clade Credibility Tree", layout.tree.x, PDF_PAGE.margin.top, PDF_FONT_SIZE.h1);
+    pdf.canvas.drawLine(layout.tree.x, PDF_PAGE.margin.top, pdf.canvas.getTextWidth("Maximum Clade Credibility Tree"));
     const overview = this.drawOverviewTree(pdf, layout.tree);
     let zoomedTreeCanvas = null;
     if (layout.zoom) {
       pdf.canvas.drawTitle("Selected Area", layout.zoom.x, PDF_PAGE.margin.top, PDF_FONT_SIZE.h1);
+      pdf.canvas.drawLine(layout.zoom.x, PDF_PAGE.margin.top, 400);
       zoomedTreeCanvas = this.drawZoomedTree(pdf, layout.zoom, overview, layout.tree);
     }
     if (layout.charts) this.drawTimeCharts(pdf, layout, overview, zoomedTreeCanvas);
+
+    pdf.canvas.drawFooter();
     return this.drawSidePanel(pdf, layout, overview, zoomedTreeCanvas);
   }
 
@@ -370,17 +380,18 @@ export class MccExporter {
     return tree;
   }
 
+
   private drawZoomedTree(pdf: Pdf, rect: PrintBbox, overview: MccTreeCanvas, overviewRect: PrintBbox): MccTreeCanvas {
     const { canvas, ctx } = pdf;
     const zoomed = this.newTreeCanvas(pdf, rect);
 
     drawFrom(ctx, rect.x, rect.y, () => {
       this.drawTree(zoomed, true, canvas);
-
+      // no ctx.restore() here, drawFrom does it
       const [first, second] = zoomed.verticalTips;
       const tipsTooClose = !!(first && second &&
         Math.abs(zoomed.getZoomY(second.index) - zoomed.getZoomY(first.index)) <= PDF_FONT_SIZE.small);
-      zoomed.drawTipLabels(canvas, FONT_FAMILY, this.getHighlights(zoomed), !tipsTooClose);
+      zoomed.drawTipLabels(canvas, FONT_FAMILY, this.getHighlights(zoomed), !tipsTooClose, rect.width);
     });
 
     this.drawSelectedAreaOnUnzoomedTree(pdf, overview, zoomed, overviewRect);
@@ -472,8 +483,6 @@ export class MccExporter {
   }
 
   // ----- left: legend + selected node info ----------------------------
-
-  //returns a legend layout if the legend had to be moved to its own page
   private drawSidePanel(
     pdf: Pdf, layout: PageLayout, overview: MccTreeCanvas, zoomed: MccTreeCanvas | null
   ): LegendLayout | null {
@@ -546,6 +555,8 @@ export class MccExporter {
   private drawNodesInfo(pdf: Pdf, tree: MccTreeCanvas, x: number, y: number): void {
     const confidence = this.mccRef.getNodeConfidence();
     pdf.canvas.drawTitle("Selected Nodes", x, PDF_PAGE.margin.top);
+    pdf.canvas.drawLine(x, PDF_PAGE.margin.top, 300);
+
 
     const rowHeight = this.nodeBlockHeight + NODE_INFO.blockGap;
     this.selection.forEach((node, row) => {
@@ -626,8 +637,7 @@ export class MccExporter {
   // ----- time distribution -------------------------------------
 
   private drawTimeCharts(pdf: Pdf, layout: PageLayout, overview: MccTreeCanvas, zoomed: MccTreeCanvas | null): void {
-    const { ctx } = pdf;
-    const { area, tree, zoom, side, charts } = layout;
+    const { tree, charts } = layout;
     if (!charts) return;
 
     const { series, minDate, maxDate } = this.buildDistribution();
@@ -639,32 +649,7 @@ export class MccExporter {
       height: charts.tree.height,
     });
 
-    // under the zoomed tree
-    if (zoomed && zoom && charts.zoom) {
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(charts.zoom.x, charts.zoom.y, charts.zoom.width, charts.zoom.height);
-      ctx.clip();
-      this.drawTimeDistribution(pdf, series, minDate, maxDate, {
-        x: zoom.x + zoomed.getZoomX(minDate),
-        y: charts.zoom.y,
-        width: zoomed.getZoomX(maxDate) - zoomed.getZoomX(minDate),
-        height: charts.zoom.height,
-      });
-      ctx.restore();
-    }
-
-    // separator line
-    // ctx.save();
-    // ctx.strokeStyle = LAYOUT.bottomChart.separatorColor;
-    // ctx.lineWidth = 1;
-    // ctx.beginPath();
-    // ctx.moveTo(area.x, charts.separatorY);
-    // ctx.lineTo(area.x + area.width, charts.separatorY);
-    // ctx.stroke();
-    // ctx.restore();
-    pdf.canvas.drawTitle("Time Distribution and KDE Median", side.x, charts.labelY + PDF_FONT_SIZE.h3);
-    pdf.canvas.drawTitle("of selected node(s)", side.x, charts.labelY + PDF_FONT_SIZE.h3 * 2, PDF_FONT_SIZE.body, 500);
+    pdf.canvas.drawTitle("Time Distribution and KDE Median of Selected Node(s)", tree.x, charts.labelY, PDF_FONT_SIZE.legend, 700);
   }
 
   private buildDistribution(): { series: DistributionSeries[]; minDate: number; maxDate: number } {
@@ -686,6 +671,10 @@ export class MccExporter {
     const { canvas, ctx } = pdf;
     drawFrom(ctx, plot.x - 0.5, plot.y, () => {
       const chart = new TimeDistributionCanvas(series, minDate, maxDate, canvas, null);
+      // debug alignment
+      // ctx.strokeStyle = "red";
+      // ctx.strokeRect(0, 0, plot.width, plot.height);
+
       chart.setFixedSize(plot.width + timeDistMargin.right, plot.height);
       canvas.setFont(FONT_FAMILY, "400");
       canvas.setFontSize(PDF_FONT_SIZE.small);
@@ -708,12 +697,8 @@ function drawLegend({ canvas, ctx }: Pdf, legend: LegendLayout, x: number, y: nu
   ctx.textBaseline = "alphabetic";
   ctx.fillStyle = "#000";
 
-  const { margin, padding } = PDF_PAGE;
-  canvas.drawTitle("Legend", margin.left, y);
-  canvas.setFont(FONT_FAMILY, "700");
-  canvas.setFontSize(PDF_FONT_SIZE.h3);
-  y += PDF_FONT_SIZE.h1 + padding;
-  ctx.fillText(legend.heading, x, y);
+  canvas.drawTitle(`Legend: ${legend.heading}`, x, y);
+  canvas.drawLine(x, y, 300);
 
   canvas.setFont(FONT_FAMILY, "400");
   canvas.setFontSize(LEGEND.fontSize);

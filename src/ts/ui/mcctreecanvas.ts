@@ -9,8 +9,8 @@ import { isTip } from '../util/treeutils';
 import { PdfCanvas } from '../util/pdfcanvas';
 import { Context2d } from "jspdf";
 import { DateLabel } from './datelabel';
-import { toDateString, toFullDateString } from '../pythia/dates';
-import { PDF_FONT_SIZE } from '../mccexporter';
+import { toFullDateString } from '../pythia/dates';
+import { LAYOUT, PDF_FONT_SIZE } from '../mccexporter';
 const GENETIC_DISTANCE_MIN_DIST = 1;
 
 class TipInfo {
@@ -156,7 +156,7 @@ export class MccTreeCanvas extends TreeCanvas {
     ctx.stroke();
   }
 
-  drawTipLabels(pdf: PdfCanvas, fontFamily: string, highlights: NodeHighlight[] = [], showTips = true): void {
+  drawTipLabels(pdf: PdfCanvas, fontFamily: string, highlights: NodeHighlight[] = [], showTips = true, maxWidth: number): void {
     const { ctx } = this;
     const highlighted = new Set(highlights.map(h => h.nodeIndex));
 
@@ -165,7 +165,7 @@ export class MccTreeCanvas extends TreeCanvas {
 
     // ----- tips -----
     if (showTips) {
-      pdf.setFont(fontFamily, "400");
+      pdf.setFont(fontFamily, "500");
       pdf.setFontSize(PDF_FONT_SIZE.small);
       for (let i = 0; i < this.nodeYs.length; i++) {
         if (this.nodeChildren[i].length !== 0) continue;
@@ -181,8 +181,10 @@ export class MccTreeCanvas extends TreeCanvas {
         ctx.fill();
 
         ctx.fillStyle = this.nodeColors[i];
-        ctx.fillText(`${this.getTipId(i)} (${toFullDateString(this.nodeTimes[i])})`,
-          x + TIP_LABEL_OFFSET_X, y + PDF_FONT_SIZE.body / 3);
+        ctx.textBaseline = "middle";
+        const tipId = pdf.truncateOverflowText(this.getTipId(i) ?? "", maxWidth - x + 20)
+        ctx.fillText(`${tipId} (${toFullDateString(this.nodeTimes[i])})`,
+          x + TIP_LABEL_OFFSET_X, y);
       }
     }
 

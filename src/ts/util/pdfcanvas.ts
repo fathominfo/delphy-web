@@ -1,5 +1,5 @@
 import { jsPDF, Context2d } from "jspdf";
-import { PDF_FONT_SIZE } from "../mccexporter";
+import { PDF_FONT_SIZE, PDF_PAGE } from "../mccexporter";
 // import {MD500FontFile} from '../lib/mdsystem-500.js';
 // import {MD700FontFile} from '../lib/mdsystem-700.js';
 // console.debug("jsPdf font files", MD500FontFile, MD700FontFile);
@@ -7,7 +7,8 @@ import { PDF_FONT_SIZE } from "../mccexporter";
 type Orientation = "landscape" | "portrait"
 
 const UI_COLORS = {
-  title: "#111"
+  title: "#111",
+  footer:"#666"
 }
 export class PdfCanvas {
 
@@ -90,6 +91,14 @@ export class PdfCanvas {
     return this.doc.getTextWidth(text);
   }
 
+  truncateOverflowText(text: string, maxWidth: number): string {
+    const ellipsis = "...";
+    const textW = this.getTextWidth(text);
+    if (textW <= maxWidth) return text;
+    const avgCharW = textW / text.length;
+    const maxChars = Math.max(0, Math.floor(maxWidth / avgCharW) - ellipsis.length);
+    return text.slice(0, maxChars) + ellipsis;
+  }
 
   addCanvasImage(source: HTMLCanvasElement, x: number, y: number, maxWidth: number): { w: number; h: number } {
     if (source.width === 0) return { w: 0, h: 0 };
@@ -115,10 +124,36 @@ export class PdfCanvas {
   }
 
   drawTitle(title: string, x = 0, y = 0, fontSize = PDF_FONT_SIZE.h1, fontWeight = 700) {
-    this.ctx.fillStyle = UI_COLORS.title;
-    this.doc.setFont("MDSystem", `${fontWeight}`);
-    this.doc.setFontSize(fontSize);
-    this.ctx.fillText(title, x, y);
+    const { doc, ctx } = this;
+    ctx.fillStyle = UI_COLORS.title;
+    doc.setFont("MDSystem", `${fontWeight}`);
+    doc.setFontSize(fontSize);
+    ctx.fillText(title, x, y);
+  }
+
+  drawFooter(){
+    const { doc, ctx } = this;
+    ctx.save();
+    const { width, margin } = PDF_PAGE;
+    ctx.fillStyle = UI_COLORS.footer;
+    doc.setFont("MDSystem", `${500}`);
+    doc.setFontSize(PDF_FONT_SIZE.h2);
+    ctx.translate(width - margin.right / 3 - this.getTextWidth("Generated with Delphy"), margin.top / 3);
+    ctx.fillText("Generated with", 0, 0);
+    ctx.translate(this.getTextWidth("Generated with "), 0);
+    doc.setFont("MDSystem", `${700}`);
+    ctx.fillText("Delphy", 0, 0);
+    ctx.restore();
+  }
+
+  drawLine(x: number, y: number, width: number) {
+    const { ctx } = this;
+    ctx.strokeStyle = "#333";
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(x, y + 3);
+    ctx.lineTo(x + width, y + 3);
+    ctx.stroke();
   }
 
   addPage(): void {
