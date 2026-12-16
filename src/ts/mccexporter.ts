@@ -147,22 +147,20 @@ export class MccExporter {
   private mccConfig!: MccConfig;
   private pythia!: Pythia;
   private selection: SelectedNode[] = [];
-  private readonly options: ExportOptions;
 
-  constructor(options: ExportOptions) {
-    this.options = options;
+  constructor() {
   }
 
-
-  async export(format: ExportFormat, sharedState: SharedState): Promise<void> {
+  async export(format: ExportFormat, sharedState: SharedState, options: ExportOptions): Promise<void> {
     this.pythia = sharedState.pythia;
     this.mccConfig = sharedState.mccConfig;
     this.selection = MccExporter.buildSelection(sharedState);
     this.mccRef = this.pythia.getMcc();
     this.mcc = this.mccRef.getMcc();
 
-    const onScreenColorOption = this.mccConfig.colorOption;
-    this.mccConfig.colorOption = this.getColorOption();
+    this.mccConfig.colorOption = options.colorOption;
+    this.mccConfig.ySpacing = options.ySpacing;
+    this.mccConfig.branchWidthByTips = options.branchWidthByTips;
 
     try {
       switch (format) {
@@ -171,7 +169,6 @@ export class MccExporter {
       case "png": this.exportPNG(); break;
       }
     } finally {
-      this.mccConfig.colorOption = onScreenColorOption;
       this.mccRef.release();
     }
   }
@@ -191,14 +188,6 @@ export class MccExporter {
   private get isZoomed(): boolean {
     const { verticalZoom, horizontalZoom } = this.mccConfig;
     return verticalZoom > 1 || horizontalZoom > 1;
-  }
-
-  private getColorOption(): ColorOption {
-    switch (this.options.colorOption) {
-    case "metadata": return ColorOption.metadata;
-    case "credibility": return ColorOption.confidence;
-    default: return ColorOption.none;
-    }
   }
 
   // ----- newick --------------------------------------------------------------
@@ -431,9 +420,7 @@ export class MccExporter {
   private drawTree(treeCanvas: MccTreeCanvas, zoom: boolean, pdfCanvas: PdfCanvas | null = null): void {
     const { mccRef, mccConfig, mcc, pythia } = this;
 
-    if (!this.options.branchWidthByTips) {
-      treeCanvas.uniformBranchWidth = true;
-    }
+    treeCanvas.uniformBranchWidth = !this.mccConfig.branchWidthByTips;
     if (zoom) {
       const { verticalZoom, zoomCenterX, zoomCenterY, horizontalZoom } = mccConfig;
       treeCanvas.setZoom(verticalZoom, zoomCenterY, horizontalZoom, zoomCenterX);

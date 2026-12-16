@@ -38,12 +38,14 @@ export class MccConfig {
   topology: Topology;
   colorOption: ColorOption;
   presentation: Presentation;
+  branchWidthByTips: boolean;
   private confidenceThreshold_: number;
   ySpacingCallback: ChangeHandler;
   topologyCallback: ChangeHandler;
   colorCallback: ChangeHandler;
   presentationCallback: ChangeHandler;
   confidenceCallback: (value: number) => void;
+  sizeBranchWidthCallback: ChangeHandler;
   zoomResetCallback: returnless;
 
   div: HTMLDivElement | null;
@@ -83,6 +85,7 @@ export class MccConfig {
     this.zoomCenterX = 0.5;
     this.colorChooser = new ColorChooser();
     this.metadataColorsDirty = false;
+    this.branchWidthByTips = true;
 
     this.ySpacingCallback = event=>{
       const target = event.target as HTMLInputElement;
@@ -120,6 +123,14 @@ export class MccConfig {
     this.confidenceCallback = (value: number) => {
       const confidenceThreshold = value / 100;
       this.setConfidence(confidenceThreshold);
+    };
+
+    this.sizeBranchWidthCallback = event => {
+      const target = event.target as HTMLInputElement;
+      if (target) {
+        const sizeByTips = target.checked;
+        this.setBranchWidth(sizeByTips);
+      }
     };
 
     this.zoomResetCallback = ()=>console.debug('mccconfig.zoomResetCallback is unassigned');
@@ -311,6 +322,14 @@ export class MccConfig {
       this.confidenceThreshold = confidenceThreshold;
       this.updateCallback();
     }
+  }
+
+  setBranchWidth(sizeByTips: boolean): void {
+    if (sizeByTips !== this.branchWidthByTips) {
+      this.branchWidthByTips = sizeByTips;
+      this.updateCallback();
+    }
+
   }
 
   clearMetadata() : void {

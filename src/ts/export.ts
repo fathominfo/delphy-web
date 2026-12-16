@@ -1,12 +1,21 @@
 import { SharedState } from "./sharedstate";
 import { MccExporter } from "./mccexporter";
+import { ColorOption } from "./ui/common";
+import { MccConfig } from "./ui/mccconfig";
+
+// TODO:
+// copy the vertical spacing config to pdf/png export
+// find out where in .less is the settings for .mcc-opt-list, maybe restyle them
+// default coloring should be confidence — always copy from sharestate.mccconfig
+// size by tip counts => wire it in
 
 export type ExportFormat = "pdf" | "png" | "newick";
-type ExportColorOption = "none" | "metadata" | "credibility";
 export type ExportOptions = {
-  colorOption: ExportColorOption;
+  colorOption: ColorOption;
+  ySpacing: MccConfig["ySpacing"];
   branchWidthByTips: boolean;
 };
+const SIZE_BY_TIPS_ID = "export-size-by-tips";
 
 const EXPORT_BUTTON_IDS: Record<ExportFormat, string> = {
   png: "export-png-btn",
@@ -40,6 +49,21 @@ function getColorRadios(panel: HTMLElement): HTMLInputElement[] {
   return Array.from(
     panel.querySelectorAll<HTMLInputElement>('input[name="mcc-opt--color"]')
   );
+}
+function buildExportOptions(panel: HTMLElement, sharedState: SharedState): ExportOptions {
+  const { colorOption, metadataField, ySpacing } = sharedState.mccConfig;
+
+  let color = colorOption;
+  if (color === ColorOption.none || (color === ColorOption.metadata && metadataField === null)) {
+    color = ColorOption.confidence;
+  }
+
+  const sizeToggle = panel.querySelector<HTMLInputElement>(`#${SIZE_BY_TIPS_ID}`);
+  return {
+    colorOption: color,
+    ySpacing,
+    branchWidthByTips: sizeToggle ? sizeToggle.checked : true,
+  };
 }
 
 function setupPanelToggle(
@@ -79,21 +103,6 @@ function setupPanelToggle(
   return () => document.removeEventListener("click", onDocClick);
 }
 
-function readExportOptions(panel: HTMLElement, format: ExportFormat): ExportOptions {
-  //remove styling options for newick
-  if (format === "newick") {
-    return { colorOption: "none", branchWidthByTips: false };
-  }
-
-  const checked = getColorRadios(panel).find(r => r.checked && !r.disabled);
-  const colorOption: ExportColorOption =
-    checked?.value === "metadata" ? "metadata"
-      : checked?.value === "confidence" ? "credibility"
-        : "none";
-
-  return { colorOption, branchWidthByTips: false };
-}
-
 function setupExportButtons(panel: HTMLElement, sharedState: SharedState): void {
   const buttons = (Object.keys(EXPORT_BUTTON_IDS) as ExportFormat[]).map(format => ({
     format,
@@ -112,8 +121,8 @@ function setupExportButtons(panel: HTMLElement, sharedState: SharedState): void 
       exporting = true;
       setDisabled(true);
       try {
-        const options = readExportOptions(panel, format);
-        await new MccExporter(options).export(format, sharedState);
+        const options = buildExportOptions(panel, sharedState);
+        await new MccExporter().export(format, sharedState, options);
       } catch (err) {
         console.error("Export failed: ", err);
       } finally {

@@ -26,10 +26,10 @@ export class UIScreen {
     this.zoomHandler = (vZoom: number, vZoomScroll: number, hZoom: number, hZoomScroll: number) => {
       console.debug(`if we could zoom, we would zoom to ${hZoom * 100}%, ${vZoom * 100}% vertical centered at ${hZoomScroll * 100}, ${vZoomScroll * 100}`);
     };
-    // const options = this.div.querySelector('.mcc-display-options') as HTMLElement | null;
-    // if (options) {
-    //   this.disposeDownload = setupDownload(sharedState, options);
-    // }
+    const options = this.div.querySelector('.mcc-display-options') as HTMLElement | null;
+    if (options) {
+      this.disposeDownload = setupDownload(sharedState, options);
+    }
   }
 
   resize() {} // eslint-disable-line @typescript-eslint/no-empty-function
