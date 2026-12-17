@@ -7,10 +7,8 @@ import {MccUI} from '../mccui';
 import {SharedState} from '../../sharedstate';
 import { Metadata, ColumnSummary } from '../metadata';
 import { ColorChooser } from '../colorchooser';
-import { MccTree, SummaryTree } from '../../pythia/delphy_api';
-import { MccTreeCanvas } from '../mcctreecanvas';
-import { PdfCanvas } from '../../util/pdfcanvas';
-import * as JSZip from 'jszip';
+import {  SummaryTree } from '../../pythia/delphy_api';
+import JSZip from "jszip";
 
 /* global NodeListOf */
 

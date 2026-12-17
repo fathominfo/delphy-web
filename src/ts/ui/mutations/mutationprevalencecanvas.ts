@@ -1,7 +1,7 @@
 import { MutationData } from './mutationscommon';
 import { BaseTreeSeriesType, getMutationNameParts } from '../../constants';
-import { CHART_MONO_BOLD_FONT, CHART_MONO_FONT, CHART_TEXT_FONT, UNSET,
-  getTimelineIndices, measureText, numericSortReverse, resizeCanvas, getNtile, getPercentLabel, CHART_TEXT_SIZE } from '../common';
+import { CHART_MONO_BOLD_FONT, CHART_MONO_FONT, CHART_TEXT_FONT, UNSET, measureText, numericSortReverse, resizeCanvas, getNtile, getPercentLabel, CHART_TEXT_SIZE,
+  getDenseTimelineIndices} from '../common';
 import { toFullDateString } from '../../pythia/dates';
 import { DateLabel } from '../datelabel';
 
@@ -481,7 +481,7 @@ export class MutationPrevalenceCanvas {
     ctx.globalAlpha = (this.hoverX === UNSET) ? 1 : 0.3;
     ctx.textBaseline = "top";
     ctx.textAlign = "center";
-    let timelineIndices = getTimelineIndices(minDate, maxDate);
+    let timelineIndices = getDenseTimelineIndices(minDate, maxDate);
     timelineIndices = timelineIndices.slice(1); // we don't need the today date for this
     timelineIndices = timelineIndices.filter(dl => dl.index > minDate);
     timelineIndices.forEach((dl:DateLabel, i)=>{

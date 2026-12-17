@@ -157,9 +157,6 @@ export class MccExporter {
   private selection: SelectedNode[] = [];
   private fileName = ""
 
-  constructor() {
-  }
-
   async export(format: ExportFormat, sharedState: SharedState): Promise<void> {
     this.pythia = sharedState.pythia;
     this.mccConfig = sharedState.mccConfig;
@@ -334,16 +331,15 @@ export class MccExporter {
     pdf.canvas.drawTitle("Maximum Clade Credibility Tree", layout.tree.x, PDF_PAGE.margin.top, PDF_FONT_SIZE.h1);
     pdf.canvas.drawLine(layout.tree.x, PDF_PAGE.margin.top, pdf.canvas.getTextWidth("Maximum Clade Credibility Tree"));
     const overview = this.drawOverviewTree(pdf, layout.tree);
-    let zoomedTreeCanvas = null;
     if (layout.zoom) {
       pdf.canvas.drawTitle("Selected Area", layout.zoom.x, PDF_PAGE.margin.top, PDF_FONT_SIZE.h1);
       pdf.canvas.drawLine(layout.zoom.x, PDF_PAGE.margin.top, 400);
-      zoomedTreeCanvas = this.drawZoomedTree(pdf, layout.zoom, overview, layout.tree);
+      this.drawZoomedTree(pdf, layout.zoom, overview, layout.tree);
     }
-    if (layout.charts) this.drawTimeCharts(pdf, layout, overview, zoomedTreeCanvas);
+    if (layout.charts) this.drawTimeCharts(pdf, layout, overview);
 
     pdf.canvas.drawFooter(this.fileName);
-    return this.drawSidePanel(pdf, layout, overview, zoomedTreeCanvas);
+    return this.drawSidePanel(pdf, layout, overview);
   }
 
   private drawLegendPage(pdf: Pdf, legend: LegendLayout): void {
@@ -470,9 +466,7 @@ export class MccExporter {
   }
 
   // ----- left: legend + selected node info ----------------------------
-  private drawSidePanel(
-    pdf: Pdf, layout: PageLayout, overview: MccTreeCanvas, zoomed: MccTreeCanvas | null
-  ): LegendLayout | null {
+  private drawSidePanel(pdf: Pdf, layout: PageLayout, overview: MccTreeCanvas): LegendLayout | null {
     const { side, area } = layout;
     let overflowLegend: LegendLayout | null = null;
 
@@ -623,7 +617,7 @@ export class MccExporter {
 
   // ----- time distribution -------------------------------------
 
-  private drawTimeCharts(pdf: Pdf, layout: PageLayout, overview: MccTreeCanvas, zoomed: MccTreeCanvas | null): void {
+  private drawTimeCharts(pdf: Pdf, layout: PageLayout, overview: MccTreeCanvas): void {
     const { tree, charts } = layout;
     if (!charts) return;
 

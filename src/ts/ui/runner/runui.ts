@@ -5,9 +5,10 @@ import {MU_FACTOR, FINAL_POP_SIZE_FACTOR,
   POP_GROWTH_RATE_FACTOR, copyDict, STAGES} from '../../constants';
 import {HistCanvas} from './histcanvas';
 import {DateLabel} from '../datelabel';
-import {nfc, getTimelineIndices, getTimestampString,
+import {
+  nfc, getTimestampString,
   getPercentLabel, UNSET, safeLabel,
-  ColorOption} from '../common';
+  getDenseTimelineIndices} from '../common';
 import {SoftFloat} from '../../util/softfloat.js';
 import {SharedState} from '../../sharedstate';
 import { GammaDataFunction, HistDataFunction, hoverListenerType, HoverNodeFnc,
@@ -1105,7 +1106,7 @@ export class RunUI extends MccUI {
 
     this.mccMinDate.update();
 
-    this.mccTimelineIndices = getTimelineIndices(this.mccMinDate.value, this.pythia.maxDate);
+    this.mccTimelineIndices = getDenseTimelineIndices(this.mccMinDate.value, this.pythia.maxDate);
 
     this.setTraceCanvasData();
 

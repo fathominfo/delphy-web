@@ -125,7 +125,7 @@ export const TREE_TIMELINE_SPACING = 110 - 60,
   TREE_TEXT_COLOR = 'rgb(152, 152, 152)',
   TREE_TEXT_COLOR_2 = 'rgb(102, 102, 102)',
   TREE_DATELINE_COLOR = 'rgb(203, 203, 203)',
-  TREE_DATELINE_COLOR_2 = 'rgb(102, 102, 102)',
+  TREE_LAST_DATELABEL_COLOR = "#215d99",
   DASH_LENGTH = 2,
   DASH_SPACING = 3.5,
   DASH_WEIGHT = 1;
@@ -298,7 +298,7 @@ export const getDenseTimelineIndices = (
   return timelineIndices;
 };
 
-export const getTimelineIndices = (minDate: number, maxDate: number) => {
+const getTimelineIndices = (minDate: number, maxDate: number) => {
   const timelineIndices = [],
     range = maxDate - minDate + 1,
     daysPerLabel = Math.ceil(range / 5);

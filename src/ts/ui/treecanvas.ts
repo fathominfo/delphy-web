@@ -12,7 +12,8 @@ import {
   TREE_DATELINE_COLOR,
   DASH_LENGTH, DASH_SPACING, DASH_WEIGHT,
   resizeCanvas,
-  UNSET
+  UNSET,
+  TREE_LAST_DATELABEL_COLOR
 } from './common';
 import {getTipCounts} from '../util/treeutils';
 import { PdfCanvas } from '../util/pdfcanvas';
@@ -526,7 +527,7 @@ export class TreeCanvas {
     });
   }
 
-  drawTimelineLabels(dates: DateLabel[], pdf: PdfCanvas | null = null): void {
+  drawTimelineLabels(og_dates: DateLabel[], pdf: PdfCanvas | null = null): void {
     this.ctx.fillStyle = TREE_TEXT_COLOR_2;
     if (pdf === null) {
       this.ctx.font = TREE_TEXT_FONT_2;
@@ -540,38 +541,40 @@ export class TreeCanvas {
       y2 = y1 + TREE_TEXT_LINE_SPACING;
     // const first = true;
     this.ctx.lineWidth = DASH_WEIGHT;
-
+    const dates = og_dates.slice().reverse();
     const labels = dates
       .filter(dl => dl.index > this.minDate)
       .map(dl => ({ dl, x: this.getZoomX(dl.index) }));
 
     let maxLabelWidth = 0;
     labels.forEach(({ dl }) => {
-      const measured1 = this.ctx.measureText(dl.label1);
-      const measured2 = this.ctx.measureText(dl.label2);
-      // JSpdf's measureText method returns a number,
-      // whereas js canvas retuns TextMetrics that has a width prop
-      const w1 = typeof measured1 === "number" ? measured1 : measured1.width;
-      const w2 = typeof measured2 === "number" ? measured2 : measured2.width;
-      maxLabelWidth = Math.max(maxLabelWidth, w1, w2) / 1.5;
+      const m1 = this.ctx.measureText(dl.label1);
+      const m2 = this.ctx.measureText(dl.label2);
+      const w1 = typeof m1 === "number" ? m1 : m1.width;
+      const w2 = typeof m2 === "number" ? m2 : m2.width;
+      maxLabelWidth = Math.max(maxLabelWidth, w1, w2);
     });
-
-    const gap = labels.length > 1 ? labels[0].x - labels[1].x : Infinity;
-    const showEvery = Math.ceil(maxLabelWidth / gap);
-    // console.log("gap: ", gap, maxLabelWidth, "showing every: ", showEvery);
-
+    maxLabelWidth += 10;
+    const gap = labels.length > 1 ? Math.abs(labels[0].x - labels[1].x) : Infinity;
+    const showEvery = Math.max(1, Math.ceil(maxLabelWidth / gap));
     const skipping = new Set<DateLabel>();
     if (showEvery>1) {
       labels.forEach(({ dl }, i) => {
         if (i % showEvery !== 0) skipping.add(dl);
       });
     }
-    dates.forEach((dl: DateLabel) => {
+    let yearLabel = "";
+    dates.forEach((dl: DateLabel, index) => {
       if (dl.index > this.minDate) {
         const x = this.getZoomX(dl.index);
         if (!skipping.has(dl)) {
+          const isLastLabel = index === dates.length - 1;
+          if (isLastLabel) this.ctx.fillStyle = TREE_LAST_DATELABEL_COLOR;
           this.ctx.fillText(dl.label1, x, y1);
-          this.ctx.fillText(dl.label2, x, y2);
+          if (yearLabel !== dl.label2 || isLastLabel) {
+            this.ctx.fillText(dl.label2, x, y2);
+            yearLabel = dl.label2;
+          }
         }
         // if (first) {
         //   first = false;
