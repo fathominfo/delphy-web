@@ -12,8 +12,8 @@ import {
   TREE_DATELINE_COLOR, TREE_DATELINE_COLOR_2,
   DASH_LENGTH, DASH_SPACING, DASH_WEIGHT,
   resizeCanvas,
-  UNSET,
-  TREE_DATELINE_COLOR_PDF} from './common';
+  UNSET
+} from './common';
 import {getTipCounts} from '../util/treeutils';
 import { PdfCanvas } from '../util/pdfcanvas';
 import { Context2d } from "jspdf";
@@ -471,6 +471,7 @@ export class TreeCanvas {
       nodeCount = nodeYs.length;
     ctx.fillStyle = 'white';
     ctx.fillRect(0, 0, width, height);
+    this.drawTimelineLines(dates);
     ctx.strokeStyle = this.branchColor;
     ctx.lineCap = 'round';
     ctx.lineWidth = BRANCH_WEIGHT;
@@ -492,40 +493,8 @@ export class TreeCanvas {
     //   }
     // }
     ctx.globalAlpha = 1;
-    this.drawTimelineLines(dates);
+    // this.drawTimelineLines(dates);
     this.drawTimelineLabels(dates, pdf);
-  }
-
-  drawAlternatingBackground(dates: DateLabel[]): void {
-    const top = this.timelineSpacing;              // below the date header band
-    const bottom = this.height - this.paddingBottom;
-    const colors = ['rgba(0,0,0,0)', TREE_DATELINE_COLOR_PDF];
-    const visible = dates
-      .filter((dl: DateLabel) => dl.index >= this.minDate)
-      .sort((a: DateLabel, b: DateLabel) => a.index - b.index);
-
-    if (visible.length === 0) {
-      return;
-    }
-    const edges: number[] = [0];
-    visible.forEach((dl: DateLabel) => {
-      const x = this.getZoomX(dl.index);
-      if (x > 0 && x < this.width) {
-        edges.push(x);
-      }
-    });
-    edges.push(this.width);
-
-    for (let i = 0; i < edges.length - 1; i++) {
-      const x1 = edges[i];
-      const x2 = edges[i + 1];
-      const w = x2 - x1;
-      if (w <= 0) {
-        continue;
-      }
-      this.ctx.fillStyle = colors[i % 2];
-      this.ctx.fillRect(x1, top, w, bottom - top);
-    }
   }
 
   drawTimelineLines(dates: DateLabel[]): void {
