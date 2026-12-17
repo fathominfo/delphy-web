@@ -15,14 +15,15 @@ import { PdfCanvas } from "./util/pdfcanvas";
 import { toFullDateString } from "./pythia/dates";
 import { DistributionSeries, TimeDistributionCanvas, margin as timeDistMargin } from "./ui/timedistributioncanvas";
 
-const FONT_FAMILY = "MDSystem";
+export const FONT_FAMILY = "Roboto";
 
 const PDF_FONTS: Array<[path: string, family: string, weight: string]> = [
   ["/assets/fonts/roboto/roboto-bold.ttf", "Roboto", "700"],
   ["/assets/fonts/roboto/roboto-medium.ttf", "Roboto", "500"],
-  ["/assets/fonts/MDSystemStandard/MDSystem-Bold.ttf", FONT_FAMILY, "700"],
-  ["/assets/fonts/MDSystemStandard/MDSystem-Medium.ttf", FONT_FAMILY, "500"],
-  ["/assets/fonts/MDSystemStandard/MDSystem-Regular.ttf", FONT_FAMILY, "400"],
+  ["/assets/fonts/roboto/roboto-regular.ttf", "Roboto", "400"],
+  // ["/assets/fonts/MDSystemStandard/MDSystem-Bold.ttf", "MDSystem", "700"],
+  // ["/assets/fonts/MDSystemStandard/MDSystem-Medium.ttf", "MDSystem", "500"],
+  // ["/assets/fonts/MDSystemStandard/MDSystem-Regular.ttf", "MDSystem", "400"],
 ];
 
 export type ExportFormat = "pdf" | "png" | "newick";

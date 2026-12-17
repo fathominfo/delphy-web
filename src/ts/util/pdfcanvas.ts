@@ -1,5 +1,5 @@
 import { jsPDF, Context2d } from "jspdf";
-import { PDF_FONT_SIZE, PDF_PAGE } from "../mccexporter";
+import { PDF_FONT_SIZE, PDF_PAGE, FONT_FAMILY } from "../mccexporter";
 // import {MD500FontFile} from '../lib/mdsystem-500.js';
 // import {MD700FontFile} from '../lib/mdsystem-700.js';
 // console.debug("jsPdf font files", MD500FontFile, MD700FontFile);
@@ -78,8 +78,9 @@ export class PdfCanvas {
   }
 
   setAlpha(opacity: number) {
-    const pdf = this.doc as any;
+    const pdf: jsPDF = this.doc;
     pdf.saveGraphicsState();
+    // @ts-expect-error gstate
     pdf.setGState(new pdf.GState({ opacity }));
   }
 
@@ -126,7 +127,7 @@ export class PdfCanvas {
   drawTitle(title: string, x = 0, y = 0, fontSize = PDF_FONT_SIZE.h1, fontWeight = 700) {
     const { doc, ctx } = this;
     ctx.fillStyle = UI_COLORS.title;
-    doc.setFont("MDSystem", `${fontWeight}`);
+    doc.setFont(FONT_FAMILY, `${fontWeight}`);
     doc.setFontSize(fontSize);
     ctx.fillText(title, x, y);
   }
@@ -139,15 +140,15 @@ export class PdfCanvas {
     const linkY = top + PDF_FONT_SIZE.h2;
 
     doc.setTextColor(UI_COLORS.footer);
-    doc.setFont("MDSystem", `${500}`);
+    doc.setFont(FONT_FAMILY, `${500}`);
     doc.setFontSize(PDF_FONT_SIZE.body);
     doc.text(fileName, right, top, { align: "right" });
 
-    doc.setFont("MDSystem", `${700}`);
+    doc.setFont(FONT_FAMILY, `${700}`);
     const linkX = right - doc.getTextWidth("Delphy");
     doc.textWithLink("Delphy", linkX, linkY, { url: "https://www.delphy.bio/" });
 
-    doc.setFont("MDSystem", `${500}`);
+    doc.setFont(FONT_FAMILY, `${500}`);
     doc.text("Generated with ", linkX, linkY, { align: "right" });
   }
 
