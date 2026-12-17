@@ -10,7 +10,7 @@ import { PdfCanvas } from '../util/pdfcanvas';
 import { Context2d } from "jspdf";
 import { DateLabel } from './datelabel';
 import { toFullDateString } from '../pythia/dates';
-import { LAYOUT, PDF_FONT_SIZE } from '../mccexporter';
+import { PDF_FONT_SIZE } from '../mccexporter';
 const GENETIC_DISTANCE_MIN_DIST = 1;
 
 class TipInfo {
@@ -69,7 +69,7 @@ export class MccTreeCanvas extends TreeCanvas {
     this.metadataNodeValues = [];
     this.metadataNodeValueOptions = [];
     this.totalTipMutations = [];
-    this.labelsType = ColorOption.none;
+    this.labelsType = ColorOption.confidence;
     this.selectable = true;
   }
 
@@ -107,6 +107,7 @@ export class MccTreeCanvas extends TreeCanvas {
   }
 
   draw(earliest: number, latest: number, dates: DateLabel[], pdf?: PdfCanvas | null): void {
+    this.uniformBranchWidth = this.mccConfig ? !this.mccConfig.branchWidthByTips : false;
     super.draw(earliest, latest, dates, pdf);
     if (!pdf) return;
     this.sortTips();
@@ -180,7 +181,7 @@ export class MccTreeCanvas extends TreeCanvas {
         ctx.arc(x, y, TIP_MARKER_RADIUS, 0, 2 * Math.PI, false);
         ctx.fill();
 
-        ctx.fillStyle = this.nodeColors[i];
+        ctx.fillStyle = this.metadataNodeValues.length === 0 ? HI_CONFIDENCE_COLOR : this.nodeColors[i];
         ctx.textBaseline = "middle";
         const tipId = pdf.truncateOverflowText(this.getTipId(i) ?? "", maxWidth - x + 20)
         ctx.fillText(`${tipId} (${toFullDateString(this.nodeTimes[i])})`,
@@ -380,10 +381,9 @@ export class MccTreeCanvas extends TreeCanvas {
     const mccConfig = this.mccConfig;
     if (!mccConfig || mccConfig.colorOption === ColorOption.confidence) {
       this.setColorsByConfidence(tree);
-    } else if (mccConfig.metadataColors && mccConfig.colorOption === ColorOption.metadata) {
-      this.setColorsByMetadata(tree);
     } else {
-      this.setColorsByNothing(tree);
+      //  if (mccConfig.metadataColors && mccConfig.colorOption === ColorOption.metadata) {
+      this.setColorsByMetadata(tree);
     }
   }
 
@@ -428,19 +428,6 @@ export class MccTreeCanvas extends TreeCanvas {
       this.branchColors[index] = color;
     }
     this.colorsUnSet = false;
-  }
-
-
-  setColorsByNothing(_tree: Tree): void { // *pdf* tree branch
-    const mccConfig = this.mccConfig,
-      size = this.nodeYs.length;
-    if (!mccConfig) return;
-    for (let index = 0; index < size; index++) {
-      const color = HI_CONFIDENCE_COLOR;
-      this.nodeColors[index] = color;
-      this.branchColors[index] = color;
-    }
-    // this.colorsUnSet = false;
   }
 
 

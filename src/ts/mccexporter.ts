@@ -1,3 +1,6 @@
+// find out where in .less is the settings for .mcc-opt-list, maybe restyle them
+// on run page, should always export color by creds (use this.colorsUnSet?)
+
 import { Context2d } from "jspdf";
 import { MccTree } from "./pythia/delphy_api";
 import { MccRef } from "./pythia/mccref";
@@ -12,7 +15,6 @@ import { MccTreeCanvas, NodeHighlight } from "./ui/mcctreecanvas";
 import { PdfCanvas } from "./util/pdfcanvas";
 import { toFullDateString } from "./pythia/dates";
 import { DistributionSeries, TimeDistributionCanvas, margin as timeDistMargin } from "./ui/timedistributioncanvas";
-import { ExportFormat, ExportOptions, downloadUrl } from "./export"
 
 const FONT_FAMILY = "MDSystem";
 
@@ -23,6 +25,9 @@ const PDF_FONTS: Array<[path: string, family: string, weight: string]> = [
   ["/assets/fonts/MDSystemStandard/MDSystem-Medium.ttf", FONT_FAMILY, "500"],
   ["/assets/fonts/MDSystemStandard/MDSystem-Regular.ttf", FONT_FAMILY, "400"],
 ];
+
+export type ExportFormat = "pdf" | "png" | "newick";
+
 type PrintBbox = { x: number; y: number; width: number; height: number };
 
 type Pdf = { canvas: PdfCanvas; ctx: Context2d };
@@ -141,6 +146,10 @@ const UNZOOMEDTREE = {
   boxLineWidth: 1.5,
 };
 
+/*
+creates a PdfCanvas, copy the MCC tree params from sharestate.mccconfig.
+then based on the web states (zoom, selected nodes) create the corresponding MCCTreeCanvas.
+*/
 export class MccExporter {
   private mccRef!: MccRef;
   private mcc!: MccTree;
@@ -151,16 +160,12 @@ export class MccExporter {
   constructor() {
   }
 
-  async export(format: ExportFormat, sharedState: SharedState, options: ExportOptions): Promise<void> {
+  async export(format: ExportFormat, sharedState: SharedState): Promise<void> {
     this.pythia = sharedState.pythia;
     this.mccConfig = sharedState.mccConfig;
-    this.selection = MccExporter.buildSelection(sharedState);
+    this.selection = MccExporter.buildNodeSelection(sharedState);
     this.mccRef = this.pythia.getMcc();
     this.mcc = this.mccRef.getMcc();
-
-    this.mccConfig.colorOption = options.colorOption;
-    this.mccConfig.ySpacing = options.ySpacing;
-    this.mccConfig.branchWidthByTips = options.branchWidthByTips;
 
     try {
       switch (format) {
@@ -173,7 +178,7 @@ export class MccExporter {
     }
   }
 
-  private static buildSelection(sharedState: SharedState): SelectedNode[] {
+  private static buildNodeSelection(sharedState: SharedState): SelectedNode[] {
     const nodes: SelectedNode[] = [];
     const mrca = sharedState.mrcaOfNodes;
     if (mrca !== null && mrca >= 0) nodes.push({ index: mrca, slot: MRCA_SLOT });
@@ -242,8 +247,8 @@ export class MccExporter {
   }
 
 
-  private makeLayout(input: { hasSelection: boolean; hasLegend: boolean; zoomed: boolean }): PageLayout {
-    const { hasSelection, hasLegend, zoomed } = input;
+  private makeLayout(input: { hasSelection: boolean; zoomed: boolean }): PageLayout {
+    const { hasSelection, zoomed } = input;
     const { margin, padding } = PDF_PAGE;
     const { columnGap } = LAYOUT;
 
@@ -261,25 +266,22 @@ export class MccExporter {
     const chartTop = area.y + bodyHeight + chartGap;
 
     // --- tree | zoomed tree | side panel ---
-    const hasSide = hasSelection || hasLegend;
-
     let sideWidth = 0;
     let treeWidth: number;
     let zoomWidth = 0;
-    let groupX = area.x;
+    const groupX = area.x;
 
     if (zoomed) {
       const { spans } = LAYOUT.zoomed;
-      const active = [spans.tree, spans.zoom, hasSide ? spans.side : 0];
+      const active = [spans.tree, spans.zoom, spans.side];
       const gaps = active.filter(s => s > 0).length - 1;
       const unit = (area.width - gaps * columnGap) / active.reduce((a, b) => a + b, 0);
       [treeWidth, zoomWidth, sideWidth] = active.map(s => s * unit);
     } else {
       const { gridColumns, spans } = LAYOUT.unzoomed;
       const unit = (area.width - columnGap) / gridColumns;
-      sideWidth = hasSide ? spans.side * unit : 0;
+      sideWidth =  spans.side * unit ;
       treeWidth = spans.tree * unit;
-      if (!hasSide) groupX = area.x + (area.width - treeWidth) / 2;
     }
     const treeInset = hasSelection ? timeDistMargin.left : 0;
 
@@ -326,7 +328,6 @@ export class MccExporter {
   private drawMainPage(pdf: Pdf): LegendLayout | null {
     const layout = this.makeLayout({
       hasSelection: this.hasSelection,
-      hasLegend: this.mccConfig.colorOption !== ColorOption.none,
       zoomed: this.isZoomed,
     });
 
@@ -737,4 +738,13 @@ function layoutLegend(
     width: columns * columnWidth - LEGEND.columnGap,
     height: LEGEND.headingHeight + rowsPerColumn * LEGEND.lineHeight,
   };
+}
+
+function downloadUrl(href: string, filename: string): void {
+  const a = document.createElement("a");
+  a.href = href;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => a.remove(), 10000);
 }

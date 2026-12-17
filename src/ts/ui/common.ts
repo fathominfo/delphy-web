@@ -16,8 +16,7 @@ export enum Topology {
 }
 export enum ColorOption {
   confidence = 1,
-  metadata = 2,
-  none = -1
+  metadata = 2
 }
 export enum Presentation {
   all = 1,

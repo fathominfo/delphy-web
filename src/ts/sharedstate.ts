@@ -3,7 +3,6 @@ import { MccConfig, ConfigExport } from './ui/mccconfig';
 import { Mutation } from './pythia/delphy_api';
 import { NavigateFunctionType } from './ui/common';
 import { RecordQuality } from './recordquality';
-import { NodeComparisonData } from './ui/lineages/lineagescommon';
 
 
 

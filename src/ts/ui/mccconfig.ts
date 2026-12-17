@@ -10,7 +10,6 @@ import { NodeMetadata, FieldTipCount } from './nodemetadata';
 import { SummaryTree } from '../pythia/delphy_api';
 import { BlockSlider } from '../util/blockslider';
 
-
 type ChangeHandler = (event:Event)=>void;
 type returnless = ()=>void;
 
@@ -28,7 +27,8 @@ const Y_EVEN_SELECTOR = `input[name=mcc-opt--y-spacing][value=${Y_EVEN_SPACING}]
   PRESENTATION_UMBRELLA_SELECTOR = `input[name=mcc-opt--nodes][value=${PRESENTATION_UMBRELLA}]`,
   CONFIDENCE_RANGE_SELECTOR = '.mcc-opt--confidence-range',
   CONFIDENCE_READOUT_SELECTOR = '.mcc-opt--confidence-readout',
-  ZOOM_RESET_SELECTOR = '.mcc-zoom-button.reset';
+  ZOOM_RESET_SELECTOR = '.mcc-zoom-button.reset',
+  BRANCHWIDTH_CHECKBOX_SELECTOR = '.mcc-opt-list.branch-size';
 
 
 
@@ -125,7 +125,7 @@ export class MccConfig {
       this.setConfidence(confidenceThreshold);
     };
 
-    this.sizeBranchWidthCallback = event => {
+    this.sizeBranchWidthCallback = (event) => {
       const target = event.target as HTMLInputElement;
       if (target) {
         const sizeByTips = target.checked;
@@ -218,7 +218,7 @@ export class MccConfig {
       addListener(COLOR_META_SELECTOR, this.colorCallback, this.colorOption === ColorOption.metadata);
       addListener(PRESENTATION_ALL_SELECTOR, this.presentationCallback, this.presentation === Presentation.all);
       addListener(PRESENTATION_UMBRELLA_SELECTOR, this.presentationCallback, this.presentation === Presentation.umbrella);
-
+      addListener(BRANCHWIDTH_CHECKBOX_SELECTOR, this.sizeBranchWidthCallback, this.branchWidthByTips === true);
       const readout = div.querySelector(CONFIDENCE_READOUT_SELECTOR) as HTMLSpanElement;
       this.confidenceCallback = (value: number)=>{
         const confidenceThreshold = value / 100;
@@ -248,7 +248,7 @@ export class MccConfig {
       addClickListener(ZOOM_RESET_SELECTOR, this.zoomResetCallback);
 
       const mccOptsToggleButton = this.div.querySelector(".toggle") as HTMLButtonElement;
-      mccOptsToggleButton.addEventListener('click', this.mccOptsToggle)
+      mccOptsToggleButton.addEventListener('click', this.mccOptsToggle);
     }
   }
   mccOptsToggle = (e: Event) => { // eslint-disable-line @typescript-eslint/no-unused-vars
@@ -400,6 +400,7 @@ export class MccConfig {
       removeChangeListener(TOPO_BEST_SELECTOR, this.topologyCallback);
       removeChangeListener(COLOR_CONF_SELECTOR, this.colorCallback);
       removeChangeListener(COLOR_META_SELECTOR, this.colorCallback);
+      removeChangeListener(BRANCHWIDTH_CHECKBOX_SELECTOR, this.sizeBranchWidthCallback);
       // removeChangeListener(CONFIDENCE_RANGE_SELECTOR, this.confidenceCallback);
       const removeClickListener = (selector: string, callback:returnless)=>{
         const ele = div.querySelector(selector) as HTMLInputElement;
@@ -555,4 +556,3 @@ export type ConfigExport = {
   selectedMDField: number,
   metadataColors: {[field: string]: ColorDict}
 };
-

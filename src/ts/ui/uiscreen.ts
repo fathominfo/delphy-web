@@ -1,7 +1,15 @@
+import { MccExporter } from '../mccexporter';
 import {Pythia} from '../pythia/pythia';
 import {SharedState} from '../sharedstate';
 import { ZoomFnc, getPercentLabel } from './common';
-import { setupDownload } from '../export';
+import { ExportFormat } from "../mccexporter";
+
+const EXPORT_BUTTON_IDS: Record<ExportFormat, string> = {
+  png: "export-png-btn",
+  pdf: "export-pdf-btn",
+  newick: "export-newick-btn",
+};
+
 export class UIScreen {
   div: HTMLDivElement;
   pythia: Pythia | null;
@@ -9,7 +17,7 @@ export class UIScreen {
   resizeHandler: ()=>void;
   zoomHandler: ZoomFnc;
   isApobecEnabled: boolean;
-  disposeDownload: (() => void) | null = null;
+  exportBindings: {el: HTMLButtonElement, handler: (event: Event)=>void}[];
 
 
 
@@ -26,10 +34,7 @@ export class UIScreen {
     this.zoomHandler = (vZoom: number, vZoomScroll: number, hZoom: number, hZoomScroll: number) => {
       console.debug(`if we could zoom, we would zoom to ${hZoom * 100}%, ${vZoom * 100}% vertical centered at ${hZoomScroll * 100}, ${vZoomScroll * 100}`);
     };
-    const options = this.div.querySelector('.mcc-display-options') as HTMLElement | null;
-    if (options) {
-      this.disposeDownload = setupDownload(sharedState, options);
-    }
+    this.exportBindings=[];
   }
 
   resize() {} // eslint-disable-line @typescript-eslint/no-empty-function
@@ -44,10 +49,47 @@ export class UIScreen {
     this.div.querySelectorAll(".cred-threshold").forEach(ele=>{
       (ele as HTMLSpanElement).innerText = `${getPercentLabel(this.sharedState.mccConfig.confidenceThreshold)}%`;
     });
+    this.setupExport();
+  }
 
+  setupExport(){
+    this.removeExport();
+
+    const panel = this.div.querySelector(".tree-export") as HTMLDivElement;
+    const buttons = (Object.keys(EXPORT_BUTTON_IDS) as ExportFormat[]).map(format => ({
+      format,
+      el: panel.querySelector(`#${EXPORT_BUTTON_IDS[format]}`) as HTMLButtonElement,
+    }));
+    let exporting = false;
+
+    const disableDownloadButton = (disabled: boolean) => buttons.forEach(({ el }) => { el.disabled = disabled; });
+
+    buttons.forEach(({ format, el }) => {
+      el.addEventListener("click", async (event) => {
+        event.preventDefault();
+        if (exporting) return;
+
+        exporting = true;
+        disableDownloadButton(true);
+        try {
+          await new MccExporter().export(format, this.sharedState);
+        } catch (err) {
+          console.error("Export failed: ", err);
+        } finally {
+          exporting = false;
+          disableDownloadButton(false);
+        }
+      });
+    });
+  }
+
+  removeExport(){
+    this.exportBindings.forEach(({ el, handler }) => el.removeEventListener("click", handler));
+    this.exportBindings = [];
   }
 
   deactivate() {
+    this.removeExport();
     this.pythia = null;
     window.removeEventListener('resize', this.resizeHandler);
     this.sharedState.mccConfig.unbind();
