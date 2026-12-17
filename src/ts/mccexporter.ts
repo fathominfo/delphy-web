@@ -1,4 +1,3 @@
-// find out where in .less is the settings for .mcc-opt-list, maybe restyle them
 // on run page, should always export color by creds (use this.colorsUnSet?)
 
 import { Context2d } from "jspdf";

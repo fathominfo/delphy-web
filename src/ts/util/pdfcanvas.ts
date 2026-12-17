@@ -8,7 +8,7 @@ type Orientation = "landscape" | "portrait"
 
 const UI_COLORS = {
   title: "#111",
-  footer:"#014a9e"
+  footer:"#547ba9"
 }
 export class PdfCanvas {
 
@@ -138,7 +138,7 @@ export class PdfCanvas {
     const top = height - margin.bottom;
     const linkY = top + PDF_FONT_SIZE.h2;
 
-    doc.setTextColor(UI_COLORS.title);
+    doc.setTextColor(UI_COLORS.footer);
     doc.setFont("MDSystem", `${500}`);
     doc.setFontSize(PDF_FONT_SIZE.body);
     doc.text(fileName, right, top, { align: "right" });

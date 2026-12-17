@@ -53,7 +53,8 @@ export class UIScreen {
   }
 
   setupExport(){
-    const panel = this.div.querySelector(".tree-export") as HTMLDivElement;
+    const panel = this.div.querySelector(".tree-export") as HTMLDivElement | null;
+    if (!panel) return;
     const buttons = (Object.keys(EXPORT_BUTTON_IDS) as ExportFormat[]).map(format => ({
       format,
       el: panel.querySelector(`#${EXPORT_BUTTON_IDS[format]}`) as HTMLButtonElement,
@@ -62,7 +63,8 @@ export class UIScreen {
     const disableDownloadButton = (disabled: boolean) => buttons.forEach(({ el }) => { el.disabled = disabled; });
 
     if (this.exportBindings.length > 0) this.removeExport();
-    this.exportBindings = buttons.map(({ format, el }) => {
+    buttons.forEach(({ format, el }) => {
+      if (!el) return;
       const handler = async (event: Event) => {
         event.preventDefault();
         if (this.isExporting) return;
@@ -78,12 +80,13 @@ export class UIScreen {
         }
       };
       el.addEventListener("click", handler);
-      return {el, handler};
+      this.exportBindings.push({ el, handler });
     });
+    console.log(this.exportBindings)
   }
 
-  removeExport(){
-    this.exportBindings.forEach(({ el, handler }) => el.removeEventListener("click", handler));
+  removeExport() {
+    this.exportBindings.forEach(({ el, handler }) => { el.removeEventListener("click", handler) });
     this.exportBindings = [];
   }
 
