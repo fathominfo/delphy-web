@@ -202,7 +202,7 @@ export class MccExporter {
     const innerNodesDefinedAsMrcasOfTips = false;
     const buffer = this.mcc.exportToNewick(innerNodesDefinedAsMrcasOfTips);
     const blob = new Blob([buffer], { type: "application/text;charset=utf-8" });
-    downloadUrl(URL.createObjectURL(blob), `delphy-${getTimestampString()}.nwk`);
+    downloadUrl(URL.createObjectURL(blob), `${this.fileName.split(".")[0]}-${getTimestampString()}.nwk`);
   }
 
   // ----- PNG -----------------------------------------------------------------
@@ -230,7 +230,7 @@ export class MccExporter {
     pageCtx.fillRect(0, 0, page.width, page.height);
     pageCtx.drawImage(treeBitmap, margin.left * scale, margin.top * scale);
 
-    downloadUrl(page.toDataURL("image/png"), `delphy-${getTimestampString()}.png`);
+    downloadUrl(page.toDataURL("image/png"), `${this.fileName.split(".")[0]}-${getTimestampString()}.png`)
   }
 
   // ----- PDF -----------------------------------------------------------------
