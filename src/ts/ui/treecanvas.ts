@@ -9,10 +9,12 @@ import {
   TREE_TEXT_TOP, TREE_TEXT_LINE_SPACING,
   TREE_TEXT_FONT, TREE_TEXT_FONT_2,
   TREE_TEXT_COLOR, TREE_TEXT_COLOR_2,
-  TREE_DATELINE_COLOR, TREE_DATELINE_COLOR_2,
+  TREE_DATELINE_COLOR,
   DASH_LENGTH, DASH_SPACING, DASH_WEIGHT,
   resizeCanvas,
-  UNSET} from './common';
+  UNSET,
+  TREE_LAST_DATELABEL_COLOR
+} from './common';
 import {getTipCounts} from '../util/treeutils';
 import { PdfCanvas } from '../util/pdfcanvas';
 import { Context2d } from "jspdf";
@@ -96,6 +98,8 @@ export class TreeCanvas {
 
   minOpacity: number;
   maxOpacity: number;
+
+  uniformBranchWidth = false;
 
 
 
@@ -400,6 +404,33 @@ export class TreeCanvas {
     return this.nodeYs[index] * this.verticalZoom - offset + this.timelineSpacing;
   }
 
+  getTreeArea() {
+    const left = TREE_PADDING_LEFT;
+    const right = this.width - TREE_PADDING_RIGHT - 0.5;
+    const top = this.timelineSpacing;
+    const bottom = this.height - this.paddingBottom;
+    return { x: left, y: top, width: right - left, height: bottom - top };
+  }
+
+  getZoomBoundsNormalized() {
+    const area = this.getTreeArea();
+    const hz = Math.max(1, this.horizontalZoom);
+    const vz = Math.max(1, this.verticalZoom);
+
+    // horizontal
+    const zW = hz * area.width;
+    const xOffset = Math.max(Math.min(this.zoomCenterX * zW - area.width * 0.5, zW - area.width), 0);
+    const width = 1 / hz;
+    const x = 1 - xOffset / zW - width;
+    // vertical
+    const zH = vz * area.height;
+    const yOffset = Math.max(Math.min(this.zoomCenterY * zH - area.height * 0.5, zH - area.height), 0);
+    const y = yOffset / zH;
+    const height = 1 / vz;
+
+    return { x, y, width, height };
+  }
+
   getZoomedDateRange() : number[] {
     const dateRange = this.maxDate - this.minDate,
       centerDate = this.maxDate - dateRange * this.zoomCenterX,
@@ -433,7 +464,7 @@ export class TreeCanvas {
 
 
 
-  draw(earliest:number, latest:number, dates:DateLabel[], pdf: PdfCanvas | null = null) {
+  draw(earliest: number, latest: number, dates: DateLabel[], pdf: PdfCanvas | null = null) {
     if (earliest === undefined) earliest = this.minDate;
     if (latest === undefined) latest = this.maxDate;
     const drawBranch = this.drawBranch;
@@ -441,6 +472,7 @@ export class TreeCanvas {
       nodeCount = nodeYs.length;
     ctx.fillStyle = 'white';
     ctx.fillRect(0, 0, width, height);
+    this.drawTimelineLines(dates);
     ctx.strokeStyle = this.branchColor;
     ctx.lineCap = 'round';
     ctx.lineWidth = BRANCH_WEIGHT;
@@ -461,20 +493,18 @@ export class TreeCanvas {
     //     ctx.fill();
     //   }
     // }
-
     ctx.globalAlpha = 1;
-    this.drawTimelineLines(dates);
+    // this.drawTimelineLines(dates);
     this.drawTimelineLabels(dates, pdf);
-
   }
 
-  drawTimelineLines(dates:DateLabel[]):void {
+  drawTimelineLines(dates: DateLabel[]): void {
     this.ctx.fillStyle = 'rgba(255,255,255,0.97)';
     this.ctx.fillRect(0, 0, this.width, this.timelineSpacing);
-    this.ctx.strokeStyle = TREE_DATELINE_COLOR_2;
+    this.ctx.strokeStyle = TREE_DATELINE_COLOR;
     const y1 = TREE_TEXT_TOP,
       bottom = this.height - this.paddingBottom;
-    let first = true;
+    // const first = true;
     this.ctx.lineWidth = DASH_WEIGHT;
     const lineTop = y1 + TREE_TEXT_LINE_SPACING * 2 + DASH_LENGTH - 1;
     dates.forEach((dl:DateLabel)=>{
@@ -489,15 +519,15 @@ export class TreeCanvas {
           y += DASH_SPACING;
         }
         this.ctx.stroke();
-        if (first) {
-          first = false;
-          this.ctx.strokeStyle = TREE_DATELINE_COLOR;
-        }
+        // if (first) {
+        //   first = false;
+        //   this.ctx.strokeStyle = TREE_DATELINE_COLOR;
+        // }
       }
     });
   }
 
-  drawTimelineLabels(dates: DateLabel[], pdf: PdfCanvas | null = null): void {
+  drawTimelineLabels(og_dates: DateLabel[], pdf: PdfCanvas | null = null): void {
     this.ctx.fillStyle = TREE_TEXT_COLOR_2;
     if (pdf === null) {
       this.ctx.font = TREE_TEXT_FONT_2;
@@ -505,63 +535,58 @@ export class TreeCanvas {
       const fontTokens = TREE_TEXT_FONT_2.split(' ');
       pdf.setFont(PDF_TYPEFACE, fontTokens[0] === '700' ? PDF_700_WT : PDF_500_WT);
       pdf.setFontSize(parseInt(fontTokens[1]));
+      this.ctx.fillStyle = TREE_TEXT_COLOR_2;
     }
     const y1 = TREE_TEXT_TOP,
       y2 = y1 + TREE_TEXT_LINE_SPACING;
-    let first = true;
+    // const first = true;
     this.ctx.lineWidth = DASH_WEIGHT;
-
+    const dates = og_dates.slice().reverse();
     const labels = dates
       .filter(dl => dl.index > this.minDate)
-      .map(dl => ({ dl, x: this.getZoomX(dl.index), visible: dl.index === this.maxDate || dl.index < this.maxDate - 30 }))
-      .filter(l => l.visible);
+      .map(dl => ({ dl, x: this.getZoomX(dl.index) }));
 
     let maxLabelWidth = 0;
     labels.forEach(({ dl }) => {
-      const measured1 = this.ctx.measureText(dl.label1);
-      const measured2 = this.ctx.measureText(dl.label2);
-      // JSpdf's measureText method returns a number,
-      // whereas js canvas retuns TextMetrics that has a width prop
-      const w1 = typeof measured1 === "number" ? measured1 : measured1.width;
-      const w2 = typeof measured2 === "number" ? measured2 : measured2.width;
+      const m1 = this.ctx.measureText(dl.label1);
+      const m2 = this.ctx.measureText(dl.label2);
+      const w1 = typeof m1 === "number" ? m1 : m1.width;
+      const w2 = typeof m2 === "number" ? m2 : m2.width;
       maxLabelWidth = Math.max(maxLabelWidth, w1, w2);
     });
-
-    let minGap = Infinity;
-
-    for (let i = 1; i < labels.length; i++) {
-      minGap = Math.min(minGap, labels[i - 1].x - labels[i].x);
-    }
-
-    const isTooDense = minGap !== Infinity && minGap < maxLabelWidth;
-
+    maxLabelWidth += 10;
+    const gap = labels.length > 1 ? Math.abs(labels[0].x - labels[1].x) : Infinity;
+    const showEvery = Math.max(1, Math.ceil(maxLabelWidth / gap));
     const skipping = new Set<DateLabel>();
-    if (isTooDense) { //show every other label
+    if (showEvery>1) {
       labels.forEach(({ dl }, i) => {
-        if (i % 2 !== 0) skipping.add(dl);
+        if (i % showEvery !== 0) skipping.add(dl);
       });
     }
-
-    dates.forEach((dl: DateLabel) => {
+    let yearLabel = "";
+    dates.forEach((dl: DateLabel, index) => {
       if (dl.index > this.minDate) {
         const x = this.getZoomX(dl.index);
-        if (dl.index === this.maxDate || dl.index < this.maxDate - 30) {
-          if (!skipping.has(dl)) {
-            this.ctx.fillText(dl.label1, x, y1);
+        if (!skipping.has(dl)) {
+          const isLastLabel = index === dates.length - 1;
+          if (isLastLabel) this.ctx.fillStyle = TREE_LAST_DATELABEL_COLOR;
+          this.ctx.fillText(dl.label1, x, y1);
+          if (yearLabel !== dl.label2 || isLastLabel) {
             this.ctx.fillText(dl.label2, x, y2);
+            yearLabel = dl.label2;
           }
         }
-        if (first) {
-          first = false;
-          if (pdf === null) {
-            this.ctx.font = TREE_TEXT_FONT;
-          } else {
-            const fontTokens = TREE_TEXT_FONT.split(' ');
-            pdf.setFont(PDF_TYPEFACE, fontTokens[0] === '500' ? PDF_500_WT : PDF_700_WT);
-            pdf.setFontSize(parseInt(fontTokens[1]));
-          }
-          this.ctx.fillStyle = TREE_TEXT_COLOR;
-        }
+        // if (first) {
+        //   first = false;
+        //   if (pdf === null) {
+        //     this.ctx.font = TREE_TEXT_FONT;
+        //   } else {
+        //     const fontTokens = TREE_TEXT_FONT.split(' ');
+        //     pdf.setFont(PDF_TYPEFACE, fontTokens[0] === '500' ? PDF_500_WT : PDF_700_WT);
+        //     pdf.setFontSize(parseInt(fontTokens[1]));
+        //   }
+        //   this.ctx.fillStyle = TREE_TEXT_COLOR;
+        // }
       }
     });
   }
@@ -609,7 +634,8 @@ export class TreeCanvas {
       parent = this.nodeParents[index],
       nodeX = this.getZoomX(this.nodeTimes[index]);
     this.setBranchColor(index);
-    this.setBranchWeight(index);
+    if (this.uniformBranchWidth) ctx.lineWidth = 1;
+    else this.setBranchWeight(index);
     ctx.beginPath();
     if (parent !== UNSET) {
       const nodeY = this.getZoomY(index),

@@ -45,7 +45,7 @@
                             s1.01-2.25,2.25-2.25,2.25,1.01,2.25,2.25-1.01,2.25-2.25,2.25
                           Z" />
             </svg>
-            <span>Tree settings</span>
+            <span>Tree settings and export</span>
           </button>
           <div class="mcc-options-panel">
             <div class="constrain-selection">
@@ -97,6 +97,11 @@
                 </label>
               </div>
             </div>
+            <div class="mcc-opt-list branch-size">
+              <label>
+                <input type="checkbox" id="branch-size-radio" name="branch-size" checked>
+                Size branches by number of tips</label>
+            </div>
             <div class="mcc-opt-list nodes">
               <p>Inner nodes</p>
               <div class="toggle-container">
@@ -106,6 +111,16 @@
                 <label>With mutations
                   <input type="radio" name="mcc-opt--nodes" value="mutations" class="mcc-opt" />
                 </label>
+              </div>
+            </div>
+            <div class="tree-export">
+              <p>Export tree as</p>
+              <div class="export-category">
+                <div class="export-buttons">
+                  <button type="submit" class="export-button" id="export-png-btn">PNG</button>
+                  <button type="submit" class="export-button" id="export-pdf-btn">PDF</button>
+                  <button type="submit" class="export-button" id="export-newick-btn">Newick</button>
+                </div>
               </div>
             </div>
           </div>

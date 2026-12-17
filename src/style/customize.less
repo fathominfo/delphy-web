@@ -47,33 +47,21 @@
   z-index: 1;
 
   .tree-export {
-    width: 95%;
-    display: flex;
-    flex-direction: column;
-    gap: 0.5em;
-    padding: 1em;
-    border: 1px solid #e3e3e3;
-    background-color: #fcfcfc;
-
-    h3 {
-      margin: 0.5em 0;
-    }
-
-    .export-button {
-      flex: 1;
-      padding: 0.5em;
-      cursor: pointer;
-      font-size: 1em;
-      font-weight: 700;
-      background: #efefef;
+      width: 95%;
+      border: 1px solid #aaa;
+      flex-direction: column !important;
+      padding: 1em;
       border: 1px solid #e3e3e3;
-      .smoothly(background);
+      background-color: #fcfcfc;
 
-      &:hover {
-        background: #e3e3e3;
+      .export-category {
+        flex-direction: column;
+      }
+
+      h3 {
+        margin: .5em 0;
       }
     }
-  }
 }
 
 #customize--right {

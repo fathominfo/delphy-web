@@ -1,8 +1,10 @@
+import { PDF_FONT_SIZE } from '../mccexporter';
 import {MONTHS_SHORT, toDateString, toDateTokens, toFullDateString} from '../pythia/dates';
-import {CHART_TEXT_FONT, UNSET, constrain, getPercentLabel, measureText, resizeCanvas} from './common';
+import { PdfCanvas } from '../util/pdfcanvas';
+import {CHART_TEXT_FONT, CHART_TEXT_SIZE, UNSET, constrain, getNiceDateInterval, getPercentLabel, measureText, resizeCanvas} from './common';
 import { TimeDistribution } from './timedistribution';
 
-const margin = {
+export const margin = {
   top: 5,
   right: 10,
   bottom: 0,
@@ -17,6 +19,7 @@ const SERIES_COLOR = 'rgba(80, 80, 80, ';
 const LINE_COLOR = 'rgba(156, 156, 156, ';
 
 let READOUT_SERIES_TEMPLATE: HTMLElement;
+const LABEL_ROW_HEIGHT = 16;
 
 export class DistributionSeries {
   distribution: TimeDistribution;
@@ -42,8 +45,8 @@ export class DistributionSeries {
 const PADDING = 5;
 
 export class TimeDistributionCanvas {
-  series: [DistributionSeries, DistributionSeries?];
-  canvas: HTMLCanvasElement;
+  series: DistributionSeries[];// [DistributionSeries, DistributionSeries?];
+  canvas: HTMLCanvasElement | PdfCanvas;
   ctx: CanvasRenderingContext2D;
   width: number;
   drawWidth: number;
@@ -60,10 +63,10 @@ export class TimeDistributionCanvas {
   startIndex: number;
   endIndex: number;
 
-  readout: HTMLElement;
+  readout: HTMLElement | null;
 
-  constructor(series: [DistributionSeries, DistributionSeries?],
-    minDate: number, maxDate: number, canvas: HTMLCanvasElement, readout: HTMLElement
+  constructor(series: DistributionSeries[], //[DistributionSeries, DistributionSeries?]
+    minDate: number, maxDate: number, canvas: HTMLCanvasElement | PdfCanvas, readout: HTMLElement | null
   ) {
     this.series = series;
     this.minDate = minDate;
@@ -81,11 +84,12 @@ export class TimeDistributionCanvas {
     this.height = 0;
     this.xheight = 0;
     this.allSeriesBandMax = Math.max(...this.series.map(s=>s?.distribution.bandMax || 0));
-
-    this.canvas.addEventListener("mouseover", e=>this.handleMouseover(e));
-    this.canvas.addEventListener("mousemove", e=>this.handleMousemove(e));
-    this.canvas.addEventListener("mouseout", ()=>this.handleMouseout());
-    this.canvas.addEventListener('contextmenu', (event)=>this.handleRightClick(event));
+    if (this.canvas instanceof HTMLCanvasElement) {
+      this.canvas.addEventListener("mouseover", e => this.handleMouseover(e));
+      this.canvas.addEventListener("mousemove", e => this.handleMousemove(e));
+      this.canvas.addEventListener("mouseout", () => this.handleMouseout());
+      this.canvas.addEventListener('contextmenu', (event) => this.handleRightClick(event));
+    }
 
     this.readout = readout;
     if (readout) {
@@ -115,8 +119,9 @@ export class TimeDistributionCanvas {
     this.resize();
   }
 
-  resize():void {
-    const {width, height} = resizeCanvas(this.canvas);
+  resize(): void {
+    if (!(this.canvas instanceof HTMLCanvasElement)) return;
+    const { width, height } = resizeCanvas(this.canvas);
     this.width = width;
     this.drawWidth = width - margin.right;
     this.height = height;
@@ -125,12 +130,49 @@ export class TimeDistributionCanvas {
     this.ctx.font = CHART_TEXT_FONT;
   }
 
+
+  setFixedSize(width: number, height: number): void {
+    this.width = width;
+    this.drawWidth = width - margin.right;
+    this.height = height;
+    this.xheight = height;
+  }
+
+  labelMedianStatic(ds: DistributionSeries, index: number) {
+    const { ctx, drawWidth, xheight } = this;
+    const { distribution, color } = ds;
+    const medianDate = distribution.range === 0 ? distribution.median : distribution.medianKDE;
+    const x = this.xFor(medianDate, drawWidth);
+    const label = `${ds.name}: ${toFullDateString(medianDate)}`;
+    const labelY = margin.top + index * LABEL_ROW_HEIGHT;
+
+    ctx.fillStyle = color;
+    ctx.strokeStyle = color;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    ctx.font = `500 ${PDF_FONT_SIZE.small}px MDSystem, Roboto, sans-serif`;
+    ctx.fillText(label, x, labelY);
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(x, xheight);
+    const top = labelY + LABEL_ROW_HEIGHT - 2;
+    ctx.lineTo(x, top);
+
+    if (distribution.range === 0) {
+      ctx.lineTo(x - 4, top + 4);
+      ctx.moveTo(x, top);
+      ctx.lineTo(x + 4, top + 4);
+      ctx.stroke();
+    }
+    ctx.stroke();
+  }
+
   setDateRange(zoomMinDate: number, zoomMaxDate: number) : void {
     this.startIndex = Math.floor(zoomMinDate - this.minDate);
     this.endIndex = Math.floor(zoomMaxDate - this.minDate);
   }
 
-  drawDistribution(ds: DistributionSeries) {
+  drawDistribution(ds: DistributionSeries, canvas?: PdfCanvas) {
     const {ctx, drawWidth, xheight, allSeriesBandMax} = this;
     // const {ctx, width, xheight} = this;
     const {distribution, color} = ds;
@@ -147,7 +189,11 @@ export class TimeDistributionCanvas {
     }
     ctx.fillStyle = color;
     ctx.strokeStyle = "none";
-    this.setAlpha(ds);
+    if (canvas) {
+      canvas.setAlpha(0.2);
+    } else {
+      this.setAlpha(ds);
+    }
     ctx.beginPath();
     let t = startDate,
       x = this.xFor(t, drawWidth),
@@ -181,7 +227,7 @@ export class TimeDistributionCanvas {
   drawCertainty(ds: DistributionSeries) {
     const {ctx, drawWidth, xheight} = this;
     const {distribution, color} = ds;
-    const {medianKDE: medianDate} = distribution;
+    const {median: medianDate} = distribution; //was medianKDE, which is always(?) 0 for known samples [kz261214]
     const ogWidth = ctx.lineWidth;
     const dateLabel = toFullDateString(medianDate);
     const textMetrics = measureText(ctx, dateLabel);
@@ -326,14 +372,14 @@ export class TimeDistributionCanvas {
     }
   }
 
-  drawBaseline() {
+  drawBaseline(startX = 0) {
     const {ctx, drawWidth, xheight} = this;
 
     ctx.globalAlpha = 0.2;
     ctx.lineWidth = 2;
     ctx.strokeStyle = `${LINE_COLOR} 1)`;
     ctx.beginPath();
-    ctx.moveTo(0, xheight);
+    ctx.moveTo(startX, xheight);
     ctx.lineTo(drawWidth, xheight);
     ctx.stroke();
   }
@@ -372,6 +418,7 @@ export class TimeDistributionCanvas {
       if (!this.hoverDate || !this.hoverX) return;
 
       const {distribution} = ds;
+      if (this.readout === null) return;
       const series = this.readout.querySelectorAll(".time-chart--series")[i] as HTMLElement;
       if (distribution.total === 0) {
         (series.querySelector(".value-label") as HTMLElement).innerText = "";
@@ -405,11 +452,64 @@ export class TimeDistributionCanvas {
     });
   }
 
+  drawPdf(canvas: PdfCanvas): void {
+    const { series } = this;
+    canvas.setAlpha(0.2);
+    canvas.restoreAlpha();
+    let earliestX = 0;
+    series.forEach((ds, i) => {
+      if (ds.distribution.range > 0) {
+        const startX = this.xFor(ds.distribution.bandValues[0], this.width);
+        if (startX < earliestX) {
+          earliestX = startX;
+        }
+        this.drawDistribution(ds, canvas);
+        canvas.doc.restoreGraphicsState();
+      }
+      this.labelMedianStatic(ds, i);
+    });
+    this.drawBaseline(earliestX);
+    this.drawTimeAxis();
+  }
 
-  draw():void {
-    const {ctx, width, height, series} = this;
+  private drawTimeAxis(): void {
+    const { ctx, drawWidth, xheight, minDate, maxDate } = this;
+    const { entries } = getNiceDateInterval(minDate, maxDate);
 
-    ctx.clearRect(0, 0, width, height);
+    const tickHeight = 4;
+    const labelY = xheight + 5;
+
+    ctx.save();
+    ctx.strokeStyle = `${LINE_COLOR} 1)`;
+    ctx.fillStyle = `${LINE_COLOR} 1)`;
+    ctx.lineWidth = 0.5;
+    ctx.font = '500 10px MDSystem, Roboto, sans-serif';
+    ctx.textAlign = "left";
+    ctx.textBaseline = "top";
+
+    let lastYearLabel = "";
+    entries.slice(1, entries.length - 1).forEach(({ percent, yearLabel, monthLabel, dateLabel }) => {
+      const x = percent * drawWidth;
+
+      ctx.beginPath();
+      ctx.moveTo(x, xheight);
+      ctx.lineTo(x, xheight + tickHeight);
+      ctx.stroke();
+      const label = `${dateLabel} ${monthLabel}`;
+      ctx.fillText(label, x, labelY);
+      if (lastYearLabel !== yearLabel) {
+        lastYearLabel = yearLabel;
+        ctx.fillText(yearLabel, x, labelY + CHART_TEXT_SIZE * 1.25);
+      }
+    });
+    ctx.restore();
+  }
+
+  draw(): void {
+    const { ctx, width, height, series } = this;
+    if (this.canvas instanceof HTMLCanvasElement) {
+      ctx.clearRect(0, 0, width, height);
+    }
 
     // ctx.fillStyle = `${BG_COLOR} 1)`;
     // ctx.fillRect(0, 0, width, height);

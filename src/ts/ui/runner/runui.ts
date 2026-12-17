@@ -5,8 +5,10 @@ import {MU_FACTOR, FINAL_POP_SIZE_FACTOR,
   POP_GROWTH_RATE_FACTOR, copyDict, STAGES} from '../../constants';
 import {HistCanvas} from './histcanvas';
 import {DateLabel} from '../datelabel';
-import {nfc, getTimelineIndices, getTimestampString,
-  getPercentLabel, UNSET, safeLabel} from '../common';
+import {
+  nfc, getTimestampString,
+  getPercentLabel, UNSET, safeLabel,
+  getDenseTimelineIndices} from '../common';
 import {SoftFloat} from '../../util/softfloat.js';
 import {SharedState} from '../../sharedstate';
 import { GammaDataFunction, HistDataFunction, hoverListenerType, HoverNodeFnc,
@@ -843,7 +845,7 @@ export class RunUI extends MccUI {
     this.runInput.addEventListener("change", this.runControlHandler);
     // this.credibilityInput.set(this.sharedState.mccConfig.confidenceThreshold * 100);
     this.updateParamsUI();
-    setTimeout(()=>this.runInput.focus(), 100);
+    setTimeout(() => this.runInput.focus(), 100);
   }
 
   getRunParams(): RunParamConfig {
@@ -1073,7 +1075,7 @@ export class RunUI extends MccUI {
   }
 
 
-  setTreeColors(summary: SummaryTree) : void {
+  setTreeColors(summary: SummaryTree): void {
     this.mccTreeCanvas.setColorsByConfidence(summary);
   }
 
@@ -1104,7 +1106,7 @@ export class RunUI extends MccUI {
 
     this.mccMinDate.update();
 
-    this.mccTimelineIndices = getTimelineIndices(this.mccMinDate.value, this.pythia.maxDate);
+    this.mccTimelineIndices = getDenseTimelineIndices(this.mccMinDate.value, this.pythia.maxDate);
 
     this.setTraceCanvasData();
 

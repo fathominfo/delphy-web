@@ -2,12 +2,15 @@ import {Tree, PhyloTree, Mutation, SummaryTree} from '../pythia/delphy_api';
 import {TreeCanvas} from './treecanvas';
 import {HI_CONFIDENCE_COLOR, LOW_CONFIDENCE_COLOR,
   YSpacing, ColorOption, BRANCH_WEIGHT,
-  CONFIDENCE_DEFAULT} from './common';
+  CONFIDENCE_DEFAULT
+} from './common';
 import {MccConfig} from "./mccconfig";
 import { isTip } from '../util/treeutils';
 import { PdfCanvas } from '../util/pdfcanvas';
 import { Context2d } from "jspdf";
-
+import { DateLabel } from './datelabel';
+import { toFullDateString } from '../pythia/dates';
+import { PDF_FONT_SIZE } from '../mccexporter';
 const GENETIC_DISTANCE_MIN_DIST = 1;
 
 class TipInfo {
@@ -23,7 +26,24 @@ class TipInfo {
 
 type OptionCount = {[name: string]: number};
 
+export type NodeHighlight = {
+  nodeIndex: number;
+  color: string;
+  label?: string;
+  isMrca?: boolean;
+};
+
+export type HighlightLabelOptions = {
+  pdf: PdfCanvas;
+  fontFamily: string;
+  fontSize?: number;
+};
+
+const HIGHLIGHT_RADIUS = 4;
+
 const FADE_OPACITY = 0.3;
+const TIP_MARKER_RADIUS = 3;
+const TIP_LABEL_OFFSET_X = 7;
 
 
 export class MccTreeCanvas extends TreeCanvas {
@@ -35,7 +55,8 @@ export class MccTreeCanvas extends TreeCanvas {
   metadataNodeValues: string[];
   metadataNodeValueOptions: OptionCount[];
   totalTipMutations: number[];
-
+  // labels: string[];
+  labelsType: ColorOption;
   selectable: boolean;
 
   constructor(canvas: HTMLCanvasElement | PdfCanvas, ctx: CanvasRenderingContext2D | Context2d) {
@@ -48,7 +69,7 @@ export class MccTreeCanvas extends TreeCanvas {
     this.metadataNodeValues = [];
     this.metadataNodeValueOptions = [];
     this.totalTipMutations = [];
-
+    this.labelsType = ColorOption.confidence;
     this.selectable = true;
   }
 
@@ -85,9 +106,116 @@ export class MccTreeCanvas extends TreeCanvas {
     this.verticalTips = sortable;
   }
 
+  draw(earliest: number, latest: number, dates: DateLabel[], pdf?: PdfCanvas | null): void {
+    this.uniformBranchWidth = this.mccConfig ? !this.mccConfig.branchWidthByTips : false;
+    super.draw(earliest, latest, dates, pdf);
+    if (!pdf) return;
+    this.sortTips();
+  }
+
+  insideZoomBounds(index: number): boolean {
+    const nx = this.getZoomX(this.nodeTimes[index]);
+    const ny = this.getZoomY(index);
+    const area = this.getTreeArea();
+
+    return ny >= area.y && ny <= area.y + area.height &&
+      nx >= area.x;// && nx <= area.x + area.width;
+  }
+
+  getLegendColors(): Map<string, string> {
+    const labels = this.mccConfig?.getMetadataValues() ?? [];
+    const colorByLabel = new Map<string, string>();
+
+    labels.forEach((label, i) => {
+      if (!colorByLabel.has(label)) {
+        if (this.insideZoomBounds(i)) colorByLabel.set(label, this.nodeColors[i]);
+      }
+    });
+    return colorByLabel;
+  }
+
+  setTipLabelsType(type: ColorOption) {
+    this.labelsType = type;
+  }
+
+  getTipId(nodeIndex: number): string | null {
+    const tree = this.tree as SummaryTree;
+    if (!isTip(tree, nodeIndex)) return null;
+    return tree.getBaseTree(0).getNameOf(nodeIndex).split('|')[0];
+  }
 
 
-  rescaleGeneticDistance(mcc: SummaryTree, mccIndex: number):void {
+  highlightNode(ctx: Context2d | CanvasRenderingContext2D, nodeIndex: number, color: string, mrca = false, radius: number = HIGHLIGHT_RADIUS) {
+    const x = this.getZoomX(this.nodeTimes[nodeIndex]),
+      y = this.getZoomY(nodeIndex);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = radius / 1.6;
+    ctx.beginPath();
+    ctx.arc(x, y, radius, 0, Math.PI * 2, false);
+    ctx.fillStyle = mrca ? color : "rgb(255,255,255)";
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  drawTipLabels(pdf: PdfCanvas, fontFamily: string, highlights: NodeHighlight[] = [], showTips = true, maxWidth: number): void {
+    const { ctx } = this;
+    const highlighted = new Set(highlights.map(h => h.nodeIndex));
+
+    ctx.save();
+    ctx.textAlign = "left";
+
+    // ----- tips -----
+    if (showTips) {
+      pdf.setFont(fontFamily, "500");
+      pdf.setFontSize(PDF_FONT_SIZE.small);
+      for (let i = 0; i < this.nodeYs.length; i++) {
+        if (this.nodeChildren[i].length !== 0) continue;
+        if (highlighted.has(i) || !this.insideZoomBounds(i)) continue;
+        const x = this.getZoomX(this.nodeTimes[i]);
+        const y = this.getZoomY(i);
+
+        if (this.metadataNodeValues.length === 0) ctx.fillStyle = HI_CONFIDENCE_COLOR;
+        else this.setNodeColor(i, ctx);
+        ctx.beginPath();
+        ctx.moveTo(x + TIP_MARKER_RADIUS, y);
+        ctx.arc(x, y, TIP_MARKER_RADIUS, 0, 2 * Math.PI, false);
+        ctx.fill();
+
+        ctx.fillStyle = this.metadataNodeValues.length === 0 ? HI_CONFIDENCE_COLOR : this.nodeColors[i];
+        ctx.textBaseline = "middle";
+        const tipId = pdf.truncateOverflowText(this.getTipId(i) ?? "", maxWidth - x + 20)
+        ctx.fillText(`${tipId} (${toFullDateString(this.nodeTimes[i])})`,
+          x + TIP_LABEL_OFFSET_X, y);
+      }
+    }
+
+    // ----- selected nodes -----
+    pdf.setFont(fontFamily, "700");
+    pdf.setFontSize(PDF_FONT_SIZE.body);
+    for (const h of highlights) {
+      if (!this.insideZoomBounds(h.nodeIndex)) continue;
+      const x = this.getZoomX(this.nodeTimes[h.nodeIndex]);
+      const y = this.getZoomY(h.nodeIndex);
+
+      ctx.beginPath();
+      ctx.arc(x, y, HIGHLIGHT_RADIUS, 0, 2 * Math.PI, false);
+      ctx.fillStyle = h.isMrca ? h.color : "rgb(255,255,255)";
+      ctx.strokeStyle = h.color;
+      ctx.lineWidth = 2.5;
+      ctx.fill();
+      ctx.stroke();
+      if (h.label) {
+        const lx = x + HIGHLIGHT_RADIUS + TIP_LABEL_OFFSET_X;
+        ctx.textBaseline = "middle";
+        ctx.fillStyle = h.color;
+        const tipId = pdf.truncateOverflowText(this.getTipId(h.nodeIndex) ?? h.label, maxWidth - lx + 20);
+        ctx.fillText(`${tipId} (${toFullDateString(this.nodeTimes[h.nodeIndex])})`, lx, y);
+      }
+    }
+    ctx.restore();
+  }
+
+  rescaleGeneticDistance(mcc: SummaryTree, mccIndex: number): void {
 
     /*
     what is the genetic distance between one tip and another?
@@ -249,12 +377,13 @@ export class MccTreeCanvas extends TreeCanvas {
   }
 
 
-  setColors(tree:Tree): void {
+  setColors(tree: Tree): void {
     // console.debug('setColorrs');
     const mccConfig = this.mccConfig;
     if (!mccConfig || mccConfig.colorOption === ColorOption.confidence) {
       this.setColorsByConfidence(tree);
-    } else if (mccConfig.metadataColors) {
+    } else {
+      //  if (mccConfig.metadataColors && mccConfig.colorOption === ColorOption.metadata) {
       this.setColorsByMetadata(tree);
     }
   }
@@ -303,7 +432,7 @@ export class MccTreeCanvas extends TreeCanvas {
   }
 
 
-  setNodeColor(index:number, ctx:CanvasRenderingContext2D):void {
+  setNodeColor(index: number, ctx: CanvasRenderingContext2D | Context2d): void {
     // if (this.colorsUnSet) {
     //   this.setColors(tree);
     // }

@@ -11,6 +11,7 @@ export class SharedState {
   pythia: Pythia;
   mccConfig: MccConfig;
   nodeList: number[];
+  mrcaOfNodes: number | null;
   mutationList: Mutation[];
   selectedMutation: Mutation | null;
   hideBurnIn: boolean;
@@ -19,6 +20,7 @@ export class SharedState {
   mutationsNeedReloading: boolean;
   kneeIsCurated: boolean;
   qc: RecordQuality;
+  fileName = "";
 
   constructor(pythia: Pythia, goTo: NavigateFunctionType) {
     this.pythia = pythia;
@@ -32,6 +34,7 @@ export class SharedState {
     this.tipIds = [];
     this.mutationsNeedReloading = false;
     this.qc = new RecordQuality();
+    this.mrcaOfNodes = null;
   }
 
 
@@ -42,6 +45,10 @@ export class SharedState {
 
   setNodeSelection(nodes: number[]) : void {
     this.nodeList = nodes.slice(0);
+  }
+
+  setMrcaOfSelection(mrca: number): void {
+    this.mrcaOfNodes = mrca;
   }
 
   setMutationList(mutations: Mutation[]): void {

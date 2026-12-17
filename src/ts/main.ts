@@ -13,8 +13,6 @@ import { initErrors, setStage } from './errors';
 import { STAGES } from './constants';
 import { setQCPanel } from './ui/qcpanel';
 
-
-
 function onReady(p:Pythia):void {
   const viewButtons: NavLabel[] = [];
   const goToScreens: UIScreen[] = [];
@@ -144,5 +142,3 @@ const loadListener = ()=>{
     });
 }
 document.addEventListener('DOMContentLoaded', loadListener);
-
-

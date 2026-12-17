@@ -3,7 +3,7 @@ import {Pythia} from '../pythia/pythia';
 import {MostCommonSplitTree} from '../pythia/mostcommonsplittree';
 import {DateLabel} from './datelabel';
 import {MccTreeCanvas, instantiateMccTreeCanvas} from './mcctreecanvas';
-import {ColorOption, DataResolveType, getPercentLabel, getTimelineIndices, Presentation, Topology} from './common';
+import {ColorOption, DataResolveType, getPercentLabel, Presentation, Topology, getDenseTimelineIndices} from './common';
 import {UIScreen} from './uiscreen';
 import {MccRef} from '../pythia/mccref';
 import {SharedState} from '../sharedstate';
@@ -168,7 +168,7 @@ export class MccUI extends UIScreen {
             this.minDate = mccTree.getTimeOf(rootIndex);
             this.maxDate = pythia.maxDate;
             this.baseTreeMinDate = pythia.getBaseTreeMinDate();
-            this.timelineIndices = getTimelineIndices(this.minDate, this.maxDate);
+            this.timelineIndices = getDenseTimelineIndices(this.minDate, this.maxDate);
             if (oldRef) {
               oldRef.release();
             }

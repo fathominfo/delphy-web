@@ -1,6 +1,14 @@
+import { MccExporter } from '../mccexporter';
 import {Pythia} from '../pythia/pythia';
 import {SharedState} from '../sharedstate';
 import { ZoomFnc, getPercentLabel } from './common';
+import { ExportFormat } from "../mccexporter";
+
+const EXPORT_BUTTON_IDS: Record<ExportFormat, string> = {
+  png: "export-png-btn",
+  pdf: "export-pdf-btn",
+  newick: "export-newick-btn",
+};
 
 export class UIScreen {
   div: HTMLDivElement;
@@ -9,7 +17,7 @@ export class UIScreen {
   resizeHandler: ()=>void;
   zoomHandler: ZoomFnc;
   isApobecEnabled: boolean;
-
+  exportBindings: {el: HTMLButtonElement, handler: (event: Event)=>void}[];
 
 
   constructor(sharedState: SharedState, selector: string) {
@@ -22,9 +30,10 @@ export class UIScreen {
     this.resizeHandler = ()=>this.resize();
     this.pythia = null;
     this.isApobecEnabled = false;
-    this.zoomHandler = (vZoom:number, vZoomScroll: number, hZoom:number, hZoomScroll: number)=>{
-      console.debug(`if we could zoom, we would zoom to ${hZoom * 100}%, ${vZoom * 100}% vertical centered at ${hZoomScroll*100}, ${vZoomScroll*100}`);
+    this.zoomHandler = (vZoom: number, vZoomScroll: number, hZoom: number, hZoomScroll: number) => {
+      console.debug(`if we could zoom, we would zoom to ${hZoom * 100}%, ${vZoom * 100}% vertical centered at ${hZoomScroll * 100}, ${vZoomScroll * 100}`);
     };
+    this.exportBindings=[];
   }
 
   resize() {} // eslint-disable-line @typescript-eslint/no-empty-function
@@ -39,10 +48,40 @@ export class UIScreen {
     this.div.querySelectorAll(".cred-threshold").forEach(ele=>{
       (ele as HTMLSpanElement).innerText = `${getPercentLabel(this.sharedState.mccConfig.confidenceThreshold)}%`;
     });
+    this.setupExport();
+  }
 
+  setupExport() {
+    const panel = this.div.querySelector(".tree-export") as HTMLDivElement | null;
+    if (!panel) return;
+    const buttons = (Object.keys(EXPORT_BUTTON_IDS) as ExportFormat[]).map(format => ({
+      format,
+      el: panel.querySelector(`#${EXPORT_BUTTON_IDS[format]}`) as HTMLButtonElement,
+    }));
+
+    if (this.exportBindings.length > 0) this.removeExport();
+    buttons.forEach(({ format, el }) => {
+      if (!el) return;
+      const handler = async (event: Event) => {
+        event.preventDefault();
+        try {
+          await new MccExporter().export(format, this.sharedState);
+        } catch (err) {
+          console.error("Export failed: ", err);
+        }
+      };
+      el.addEventListener("click", handler);
+      this.exportBindings.push({ el, handler });
+    });
+  }
+
+  removeExport() {
+    this.exportBindings.forEach(({ el, handler }) => { el.removeEventListener("click", handler) });
+    this.exportBindings = [];
   }
 
   deactivate() {
+    this.removeExport();
     this.pythia = null;
     window.removeEventListener('resize', this.resizeHandler);
     this.sharedState.mccConfig.unbind();

@@ -555,6 +555,7 @@ function bindUpload(p:Pythia, sstate:SharedState, callback : ()=>void, setConfig
         fileInput.blur();
         uploadDiv.classList.add('loading');
         checkFiles(fileInput.files);
+        sstate.fileName = fileInput.files[0].name;
       }
     });
   }
