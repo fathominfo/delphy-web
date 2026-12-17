@@ -8,7 +8,7 @@ type Orientation = "landscape" | "portrait"
 
 const UI_COLORS = {
   title: "#111",
-  footer:"#999"
+  footer:"#014a9e"
 }
 export class PdfCanvas {
 
@@ -131,19 +131,24 @@ export class PdfCanvas {
     ctx.fillText(title, x, y);
   }
 
-  drawFooter(){
-    const { doc, ctx } = this;
-    ctx.save();
-    const { width, margin } = PDF_PAGE;
-    ctx.fillStyle = UI_COLORS.footer;
+  drawFooter(fileName: string) {
+    const { doc } = this;
+    const { width, margin, height } = PDF_PAGE;
+    const right = width - margin.right / 2;
+    const top = height - margin.bottom;
+    const linkY = top + PDF_FONT_SIZE.h2;
+
+    doc.setTextColor(UI_COLORS.title);
     doc.setFont("MDSystem", `${500}`);
-    doc.setFontSize(PDF_FONT_SIZE.h2);
-    ctx.translate(width - margin.right / 3 - this.getTextWidth("Generated with Delphy"), margin.top / 3);
-    ctx.fillText("Generated with", 0, 0);
-    ctx.translate(this.getTextWidth("Generated with "), 0);
+    doc.setFontSize(PDF_FONT_SIZE.body);
+    doc.text(fileName, right, top, { align: "right" });
+
     doc.setFont("MDSystem", `${700}`);
-    ctx.fillText("Delphy", 0, 0);
-    ctx.restore();
+    const linkX = right - doc.getTextWidth("Delphy");
+    doc.textWithLink("Delphy", linkX, linkY, { url: "https://www.delphy.bio/" });
+
+    doc.setFont("MDSystem", `${500}`);
+    doc.text("Generated with ", linkX, linkY, { align: "right" });
   }
 
   drawLine(x: number, y: number, width: number) {

@@ -18,7 +18,7 @@ export class UIScreen {
   zoomHandler: ZoomFnc;
   isApobecEnabled: boolean;
   exportBindings: {el: HTMLButtonElement, handler: (event: Event)=>void}[];
-
+  isExporting = false;
 
 
   constructor(sharedState: SharedState, selector: string) {
@@ -53,33 +53,32 @@ export class UIScreen {
   }
 
   setupExport(){
-    this.removeExport();
-
     const panel = this.div.querySelector(".tree-export") as HTMLDivElement;
     const buttons = (Object.keys(EXPORT_BUTTON_IDS) as ExportFormat[]).map(format => ({
       format,
       el: panel.querySelector(`#${EXPORT_BUTTON_IDS[format]}`) as HTMLButtonElement,
     }));
-    let exporting = false;
 
     const disableDownloadButton = (disabled: boolean) => buttons.forEach(({ el }) => { el.disabled = disabled; });
 
-    buttons.forEach(({ format, el }) => {
-      el.addEventListener("click", async (event) => {
+    if (this.exportBindings.length > 0) this.removeExport();
+    this.exportBindings = buttons.map(({ format, el }) => {
+      const handler = async (event: Event) => {
         event.preventDefault();
-        if (exporting) return;
-
-        exporting = true;
+        if (this.isExporting) return;
+        this.isExporting = true;
         disableDownloadButton(true);
         try {
           await new MccExporter().export(format, this.sharedState);
         } catch (err) {
           console.error("Export failed: ", err);
         } finally {
-          exporting = false;
+          this.isExporting = false;
           disableDownloadButton(false);
         }
-      });
+      };
+      el.addEventListener("click", handler);
+      return {el, handler};
     });
   }
 

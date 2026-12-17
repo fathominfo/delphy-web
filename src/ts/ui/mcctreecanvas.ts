@@ -204,12 +204,13 @@ export class MccTreeCanvas extends TreeCanvas {
       ctx.lineWidth = 2.5;
       ctx.fill();
       ctx.stroke();
-      // if (h.label) {
-      //   const lx = x + HIGHLIGHT_RADIUS + TIP_LABEL_OFFSET_X;
-      //   ctx.textBaseline = "middle";
-      //   ctx.fillStyle = h.color;
-      //   ctx.fillText(`${h.label}`, lx, y);
-      // }
+      if (h.label) {
+        const lx = x + HIGHLIGHT_RADIUS + TIP_LABEL_OFFSET_X;
+        ctx.textBaseline = "middle";
+        ctx.fillStyle = h.color;
+        const tipId = pdf.truncateOverflowText(this.getTipId(h.nodeIndex) ?? h.label, maxWidth - lx + 20);
+        ctx.fillText(`${tipId} (${toFullDateString(this.nodeTimes[h.nodeIndex])})`, lx, y);
+      }
     }
     ctx.restore();
   }

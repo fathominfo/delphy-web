@@ -156,6 +156,7 @@ export class MccExporter {
   private mccConfig!: MccConfig;
   private pythia!: Pythia;
   private selection: SelectedNode[] = [];
+  private fileName = ""
 
   constructor() {
   }
@@ -166,6 +167,7 @@ export class MccExporter {
     this.selection = MccExporter.buildNodeSelection(sharedState);
     this.mccRef = this.pythia.getMcc();
     this.mcc = this.mccRef.getMcc();
+    this.fileName = sharedState.fileName;
 
     try {
       switch (format) {
@@ -242,8 +244,7 @@ export class MccExporter {
 
     const overflowLegend = this.drawMainPage(pdf);
     if (overflowLegend) this.drawLegendPage(pdf, overflowLegend);
-
-    canvas.save(`delphy-${getTimestampString()}.pdf`);
+    canvas.save(`${this.fileName.split(".")[0]}-${getTimestampString()}.pdf`);
   }
 
 
@@ -342,7 +343,7 @@ export class MccExporter {
     }
     if (layout.charts) this.drawTimeCharts(pdf, layout, overview, zoomedTreeCanvas);
 
-    pdf.canvas.drawFooter();
+    pdf.canvas.drawFooter(this.fileName);
     return this.drawSidePanel(pdf, layout, overview, zoomedTreeCanvas);
   }
 
@@ -420,7 +421,6 @@ export class MccExporter {
 
   private drawTree(treeCanvas: MccTreeCanvas, zoom: boolean, pdfCanvas: PdfCanvas | null = null): void {
     const { mccRef, mccConfig, mcc, pythia } = this;
-
     treeCanvas.uniformBranchWidth = !this.mccConfig.branchWidthByTips;
     if (zoom) {
       const { verticalZoom, zoomCenterX, zoomCenterY, horizontalZoom } = mccConfig;
@@ -433,8 +433,8 @@ export class MccExporter {
     treeCanvas.positionTreeNodes(mcc, mccRef.getNodeConfidence(), pythia?.getAbsoluteMccIndex());
     treeCanvas.setColors(mcc);
 
-    const minDate = mcc.getTimeOf(mcc.getRootIndex());
-    const maxDate = pythia.maxDate;
+    const minDate = treeCanvas.minDate;
+    const maxDate = treeCanvas.maxDate;
     const timelineIndices = getDenseTimelineIndices(minDate, maxDate);
 
     if (!pdfCanvas) {
@@ -628,19 +628,19 @@ export class MccExporter {
     const { tree, charts } = layout;
     if (!charts) return;
 
-    const { series, minDate, maxDate } = this.buildDistribution();
+    const { series, minDate } = this.buildDistribution();
 
-    this.drawTimeDistribution(pdf, series, minDate, maxDate, {
+    this.drawTimeDistribution(pdf, series, minDate, overview.maxDate, {
       x: tree.x + overview.getZoomX(minDate),
       y: charts.tree.y,
-      width: overview.getZoomX(maxDate) - overview.getZoomX(minDate),
+      width: overview.getZoomX(overview.maxDate) - overview.getZoomX(minDate),
       height: charts.tree.height,
     });
 
     pdf.canvas.drawTitle("Time Distribution and KDE Median of Selected Node(s)", tree.x, charts.labelY, PDF_FONT_SIZE.legend, 700);
   }
 
-  private buildDistribution(): { series: DistributionSeries[]; minDate: number; maxDate: number } {
+  private buildDistribution(): { series: DistributionSeries[]; minDate: number; } {
     const { mcc, pythia } = this;
     const rootIndex = mcc.getRootIndex();
     const timesOf = (nodeIndex: number): number[] => pythia.getNodeTimeDistribution(nodeIndex, mcc);
@@ -650,7 +650,7 @@ export class MccExporter {
       const { label, seriesId, display } = NODE_SLOTS[slot];
       series.push(new DistributionSeries(label, timesOf(index), seriesId, getNodeColor(display)));
     }
-    return { series, minDate: mcc.getTimeOf(rootIndex), maxDate: pythia.maxDate };
+    return { series, minDate: mcc.getTimeOf(rootIndex) };
   }
 
   private drawTimeDistribution(

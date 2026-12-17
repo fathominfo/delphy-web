@@ -20,6 +20,7 @@ export class SharedState {
   mutationsNeedReloading: boolean;
   kneeIsCurated: boolean;
   qc: RecordQuality;
+  fileName = "";
 
   constructor(pythia: Pythia, goTo: NavigateFunctionType) {
     this.pythia = pythia;
