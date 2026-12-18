@@ -97,6 +97,23 @@
   }
 }
 
+.paragraph-checkbox {
+  display: flex;
+  flex-direction: row;
+
+  margin-top: 1em;
+  margin-bottom: 1em;
+  gap: .5em;
+  padding: 1em;
+  border: 1.5px solid #DFDFDF;
+  border-radius: 5px;
+
+  &:has(input:checked) {
+    background-color: #EFF4FD;
+    border: 2px solid #4B85E1;
+  }
+}
+
 .paragraph-radio {
   margin-top: 1em;
   margin-bottom: 1em;

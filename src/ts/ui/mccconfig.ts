@@ -30,7 +30,7 @@ const Y_EVEN_SELECTOR = `input[name=mcc-opt--y-spacing][value=${Y_EVEN_SPACING}]
   CONFIDENCE_RANGE_SELECTOR = '.mcc-opt--confidence-range',
   CONFIDENCE_READOUT_SELECTOR = '.mcc-opt--confidence-readout',
   ZOOM_RESET_SELECTOR = '.mcc-zoom-button.reset',
-  BRANCHWIDTH_CHECKBOX_SELECTOR = '.mcc-opt-list.branch-size';
+  BRANCHWIDTH_CHECKBOX_SELECTOR = '.mcc-opt-list.branch-size input';
 
 
 
@@ -150,7 +150,7 @@ export class MccConfig {
     this.updateCallback = callback;
   }
 
-  updateColorByOptionButtons(colorOption: ColorOption): void {
+  updateColorByOptionButtons(): void {
     if (!this.div) return;
     const colorInputs: Array<[ColorOption, string]> = [
       [ColorOption.confidence, COLOR_CONF_SELECTOR],
@@ -161,7 +161,7 @@ export class MccConfig {
     for (const [option, selector] of colorInputs) {
       const input = this.div.querySelector<HTMLInputElement>(selector);
       if (input) {
-        input.checked = option === colorOption;
+        input.checked = option === this.colorOption;
       }
     }
   }
@@ -312,7 +312,7 @@ export class MccConfig {
   }
 
   setColorSystem(option: ColorOption): void {
-    // console.debug('setColorSystem', color);
+    // console.trace('setting ColorSystem to', option, 'was', this.colorOption);
     let updatingColor = option !== this.colorOption || (option === ColorOption.metadata && this.metadataColorsDirty);
     if (updatingColor && option === ColorOption.metadata && (!this.metadataField || !this.metadataColors)) {
       updatingColor = false;
@@ -347,7 +347,11 @@ export class MccConfig {
       this.branchWidthByTips = sizeByTips;
       this.updateCallback();
     }
+  }
 
+  updateBranchWidthToggle(): void {
+    if (!this.div) return;
+    (this.div.querySelector(`${BRANCHWIDTH_CHECKBOX_SELECTOR}`) as HTMLInputElement).checked = this.branchWidthByTips;
   }
 
   clearMetadata() : void {
@@ -418,6 +422,7 @@ export class MccConfig {
       removeChangeListener(TOPO_BEST_SELECTOR, this.topologyCallback);
       removeChangeListener(COLOR_CONF_SELECTOR, this.colorCallback);
       removeChangeListener(COLOR_META_SELECTOR, this.colorCallback);
+      removeChangeListener(COLOR_NONE_SELECTOR, this.colorCallback);
       removeChangeListener(BRANCHWIDTH_CHECKBOX_SELECTOR, this.sizeBranchWidthCallback);
       // removeChangeListener(CONFIDENCE_RANGE_SELECTOR, this.confidenceCallback);
       const removeClickListener = (selector: string, callback:returnless)=>{

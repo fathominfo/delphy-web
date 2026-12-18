@@ -843,7 +843,7 @@ export class RunUI extends MccUI {
     if (this.lastSharedStateColorOptionIsMetadata) {
       mccConfig.colorOption = this.lastRunUIColorOption;
       mccConfig.setColorSystem(mccConfig.colorOption); // neccessary?
-      mccConfig.updateColorByOptionButtons(this.sharedState.mccConfig.colorOption)
+      mccConfig.updateColorByOptionButtons();
     }
   }
 

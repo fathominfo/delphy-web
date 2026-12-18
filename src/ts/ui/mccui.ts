@@ -66,10 +66,11 @@ export class MccUI extends UIScreen {
         mccConfig.setMetadata(mccConfig.metadata as Metadata, (this.mccRef as MccRef).getMcc());
         mccConfig.setColorKeys(this.sharedState.mccConfig.metadataField as string);
         mccConfig.setColorSystem(this.getDefaultColorOption());
-        mccConfig.updateColorByOptionButtons(this.sharedState.mccConfig.colorOption);
+        mccConfig.updateColorByOptionButtons();
       }
     });
-    mccConfig.updateColorByOptionButtons(this.sharedState.mccConfig.colorOption);
+    mccConfig.updateBranchWidthToggle();
+    mccConfig.updateColorByOptionButtons();
   }
 
   getDefaultColorOption(){

@@ -41,33 +41,31 @@ class NavLabel {
 
 
 
-let navLabels:NavLabel[];
-
-function activateView(selectedView:UIScreen):void {
-  let current: UIScreen | null = null;
-  /*
-  per https://github.com/microsoft/TypeScript/issues/16928, the typescript
-  compiler seems to think that setting `current` in a callback will
-  `never` happen, as it doesn't detect that the callback is invoked immediately
-  as opposed to later via setTimeout, etc.
-  So let's use old-style loops here.
-  */
+let navLabels: NavLabel[];
+let currentView: UIScreen | null = null;
+/*
+per https://github.com/microsoft/TypeScript/issues/16928, the typescript
+compiler seems to think that setting `current` in a callback will
+`never` happen, as it doesn't detect that the callback is invoked immediately
+as opposed to later via setTimeout, etc.
+So let's use old-style loops here.
+*/
+function activateView(selectedView: UIScreen): void {
   for (let i = 0; i < navLabels.length; i++) {
-    const nl:NavLabel = navLabels[i],
+    const nl: NavLabel = navLabels[i],
       active = selectedView === nl.view;
     nl.div.classList.toggle('active', active);
     if (nl.button) {
       nl.button.classList.toggle('active', active);
     }
-    if (active) {
-      current = nl.view;
-    } else {
-      nl.view.deactivate();
-    }
   }
-  if (current) {
-    current.activate();
+
+  if (currentView === selectedView) return;
+  if (currentView) {
+    currentView.deactivate();
   }
+  currentView = selectedView;
+  currentView.activate();
 }
 
 
