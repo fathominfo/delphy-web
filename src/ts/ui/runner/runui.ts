@@ -1097,8 +1097,7 @@ export class RunUI extends MccUI {
 
 
   setTreeColors(summary: SummaryTree): void {
-    this.mccTreeCanvas.setColors(summary);
-    // this.mccTreeCanvas.setColorsByConfidence(summary);
+    this.mccTreeCanvas.setColorsByConfidence(summary);
   }
 
 
