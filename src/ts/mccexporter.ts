@@ -417,7 +417,7 @@ export class MccExporter {
 
   private drawTree(treeCanvas: MccTreeCanvas, zoom: boolean, pdfCanvas: PdfCanvas | null = null): void {
     const { mccRef, mccConfig, mcc, pythia } = this;
-    treeCanvas.uniformBranchWidth = !this.mccConfig.branchWidthByTips;
+    treeCanvas.uniformBranchWidth = !mccConfig.branchWidthByTips;
     if (zoom) {
       const { verticalZoom, zoomCenterX, zoomCenterY, horizontalZoom } = mccConfig;
       treeCanvas.setZoom(verticalZoom, zoomCenterY, horizontalZoom, zoomCenterX);

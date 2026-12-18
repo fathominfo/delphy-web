@@ -1,7 +1,9 @@
 import { YSpacing, Topology, ColorOption, Presentation,
   Y_EVEN_SPACING, Y_GENETIC_DISTANCE, TOPOLOGY_MCC, TOPOLOGY_BEST_OF,
   COLOR_CONF, COLOR_METADATA, PRESENTATION_ALL, PRESENTATION_UMBRELLA,
-  CONFIDENCE_DEFAULT, ColorDict, getTimestampString, MetadataColorOption } from '../common';
+  CONFIDENCE_DEFAULT, ColorDict, getTimestampString, MetadataColorOption,
+  COLOR_NONE,
+  BRANCH_WIDTH_EVEN} from '../common';
 import {noop} from '../../constants';
 import {MccUI} from '../mccui';
 import {SharedState} from '../../sharedstate';
@@ -59,6 +61,8 @@ export class CustomizeUI extends MccUI {
 
   presentation: Presentation = Presentation.all;
 
+  branchWidtByTips = false;
+
   spacing: YSpacing = YSpacing.even;
 
   colorChooser: ColorChooser = new ColorChooser();
@@ -89,7 +93,7 @@ export class CustomizeUI extends MccUI {
 
     // color system
     (this.div.querySelectorAll("#customize--color .paragraph-radio input") as NodeListOf<HTMLInputElement>).forEach(el => {
-      const system = el.value === COLOR_CONF ? ColorOption.confidence : ColorOption.metadata;
+      const system = el.value === COLOR_CONF ? ColorOption.confidence : el.value === COLOR_METADATA ? ColorOption.metadata : ColorOption.none;
       el.addEventListener("input", () => this.setColorSystem(system));
     });
 
@@ -259,6 +263,14 @@ export class CustomizeUI extends MccUI {
       el.addEventListener("input", () => this.setPresentation(presentation));
     });
 
+    // branch width
+    (this.div.querySelectorAll("#customize--tree-branch-width .paragraph-radio input") as NodeListOf<HTMLInputElement>).forEach(el => {
+      const sizeByTips = el.value === BRANCH_WIDTH_EVEN ? false : true;
+      this.branchWidtByTips = sizeByTips;
+      this.sharedState.mccConfig.setBranchWidth(sizeByTips);
+      el.addEventListener("input", () => this.setBranchWidth(sizeByTips));
+    });
+
     // spacing
     (this.div.querySelectorAll("#customize--tree-spacing .paragraph-radio input") as NodeListOf<HTMLInputElement>).forEach(el => {
       const spacing = el.value === Y_EVEN_SPACING ? YSpacing.even : YSpacing.genetic;
@@ -276,6 +288,7 @@ export class CustomizeUI extends MccUI {
     }
     this.setTopology(this.sharedState.mccConfig.topology);
     this.setMinConfidence(this.sharedState.mccConfig.confidenceThreshold * 100);
+    this.setBranchWidth(this.sharedState.mccConfig.branchWidthByTips)
     this.setSpacing(this.sharedState.mccConfig.ySpacing);
     this.setPresentation(this.sharedState.mccConfig.presentation);
     if (hasMetadata) {
@@ -310,8 +323,9 @@ export class CustomizeUI extends MccUI {
   }
 
   setColorSystem(system: ColorOption) {
+    console.log("setting color system in customize, ", system)
     this.colorSystem = system;
-    const selectedValue = system === ColorOption.confidence ? COLOR_CONF : COLOR_METADATA;
+    const selectedValue = system === ColorOption.confidence ? COLOR_CONF : system === ColorOption.metadata ? COLOR_METADATA : COLOR_NONE;
     (this.div.querySelectorAll("#customize--color .paragraph-radio input") as NodeListOf<HTMLInputElement>).forEach(el => {
       const checked = el.value === selectedValue;
       el.checked = checked;
@@ -537,6 +551,14 @@ export class CustomizeUI extends MccUI {
       el.checked = checked;
     });
     this.sharedState.mccConfig.setPresentation(presentation);
+  }
+
+  setBranchWidth(branchWidthByTips: boolean) {
+    this.branchWidtByTips = branchWidthByTips;
+    (this.div.querySelectorAll("#customize--tree-branch-width .paragraph-radio input") as NodeListOf<HTMLInputElement>).forEach(el => {
+      el.checked = el.value === BRANCH_WIDTH_EVEN ? !branchWidthByTips : branchWidthByTips;
+    });
+    this.sharedState.mccConfig.setBranchWidth(branchWidthByTips);
   }
 
   setSpacing(spacing: YSpacing) {

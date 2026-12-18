@@ -560,8 +560,7 @@ export class LineagesUI extends MccUI {
     this.requestDrawNodeRelationChart();
     this.setChartData(this.rootIndex, this.mrcaIndex, this.node1Index, this.node2Index);
 
-    // maybe a hack? previously we only update sharestate on deactivate()
-    // but now we need to inform the MccExporter (pdf export) [kz 261124]
+    // set sharedState to inform the MccExporter for the pdf export [kz261218: happy holidays!]
     const nodes = [this.node1Index, this.node2Index].filter(n => n !== UNSET);
     this.sharedState.setNodeSelection(nodes);
     this.sharedState.setMrcaOfSelection(this.mrcaIndex);

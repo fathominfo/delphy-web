@@ -8,7 +8,8 @@ import {DateLabel} from '../datelabel';
 import {
   nfc, getTimestampString,
   getPercentLabel, UNSET, safeLabel,
-  getDenseTimelineIndices} from '../common';
+  getDenseTimelineIndices,
+  ColorOption} from '../common';
 import {SoftFloat} from '../../util/softfloat.js';
 import {SharedState} from '../../sharedstate';
 import { GammaDataFunction, HistDataFunction, hoverListenerType, HoverNodeFnc,
@@ -29,6 +30,7 @@ import { HistData } from './histdata';
 import { enableAnalyticTabs } from '../nav';
 // import { RunTree } from './runtree';
 import { MccUI } from '../mccui';
+import { Metadata } from '../metadata';
 
 const DAYS_PER_YEAR = 365;
 const POP_GROWTH_FACTOR = Math.log(2) / DAYS_PER_YEAR;
@@ -164,6 +166,8 @@ export class RunUI extends MccUI {
   private mccMinDate:SoftFloat;
   private mccTimelineIndices:DateLabel[];
 
+  private lastSharedStateColorOptionIsMetadata = true;
+  private lastRunUIColorOption: ColorOption.confidence | ColorOption.none = ColorOption.confidence;
 
   private handleNodeHover: HoverNodeFnc;
 
@@ -833,6 +837,20 @@ export class RunUI extends MccUI {
     this.submitAdvancedButton.disabled = isPausedAndWaitingForSample || !willRestart;
   }
 
+  setDefaultColorOption() {
+    const { mccConfig } = this.sharedState;
+    this.lastSharedStateColorOptionIsMetadata = mccConfig.colorOption === ColorOption.metadata;
+    if (this.lastSharedStateColorOptionIsMetadata) {
+      mccConfig.colorOption = this.lastRunUIColorOption;
+      mccConfig.setColorSystem(mccConfig.colorOption); // neccessary?
+      mccConfig.updateColorByOptionButtons();
+    }
+  }
+
+  getDefaultColorOption() {
+    this.setDefaultColorOption();
+    return this.sharedState.mccConfig.colorOption;
+  }
 
   activate():void {
     super.activate();
@@ -845,6 +863,7 @@ export class RunUI extends MccUI {
     this.runInput.addEventListener("change", this.runControlHandler);
     // this.credibilityInput.set(this.sharedState.mccConfig.confidenceThreshold * 100);
     this.updateParamsUI();
+    this.setDefaultColorOption();
     setTimeout(() => this.runInput.focus(), 100);
   }
 
@@ -1027,8 +1046,10 @@ export class RunUI extends MccUI {
       }
     }
     super.deactivate();
+    const { colorOption } = this.sharedState.mccConfig;
+    this.lastRunUIColorOption = colorOption === ColorOption.metadata ? ColorOption.confidence : colorOption;
+    if (this.lastSharedStateColorOptionIsMetadata) this.sharedState.mccConfig.colorOption = ColorOption.metadata;
     this.runInput.removeEventListener("change", this.runControlHandler);
-
   }
 
   resize():void {
@@ -1076,7 +1097,10 @@ export class RunUI extends MccUI {
 
 
   setTreeColors(summary: SummaryTree): void {
-    this.mccTreeCanvas.setColorsByConfidence(summary);
+    if (this.sharedState.mccConfig.colorOption === ColorOption.metadata) {
+      this.lastSharedStateColorOptionIsMetadata = true;
+      this.sharedState.mccConfig.colorOption = this.lastRunUIColorOption ?? ColorOption.confidence;
+    } else this.mccTreeCanvas.setColors(summary);
   }
 
 

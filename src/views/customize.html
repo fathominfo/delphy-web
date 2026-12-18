@@ -86,7 +86,16 @@
 
     <div id="customize--color" class="customize--column">
       <h2>Color system</h2>
-      <div id="customize--color--confidence">
+      <div id="customize--color--none">
+        <div class="paragraph-radio">
+          <input type="radio" name="color-system" id="color-system--none" value="none">
+          <label for="color-system--none">
+            <h4>None</h4>
+            <p>Use the default color for all the branches.</p>
+          </label>
+        </div>
+      </div>
+          <div id="customize--color--confidence">
         <div class="paragraph-radio">
           <input type="radio" name="color-system" id="color-system--confidence" value="confidence" checked>
           <label for="color-system--confidence">
@@ -209,6 +218,24 @@
           </label>
         </div>
       </div>
+      <div id="customize--tree-branch-width">
+        <h2>Branch Width</h2>
+        <div class="paragraph-radio">
+          <input type="radio" name="branch-width" id="branch-width-even--mcc" value="even" checked>
+          <label for="branch-width-even--mcc">
+            <h4>Even width</h4>
+            <p>Size all branch width evenly.</p>
+          </label>
+        </div>
+        <div class="paragraph-radio">
+          <input type="radio" name="branch-width" id="branch-width-bytips--mcc" value="byTips" checked>
+          <label for="branch-width-bytips--mcc">
+            <h4>Tip count</h4>
+            <p>Size branch width by the number of tips it contains, on a log scale.</p>
+          </label>
+        </div>
+      </div>
+      
       <div id="customize--tree-spacing">
         <h2>Vertical spacing</h2>
         <div class="paragraph-radio">

@@ -48,12 +48,6 @@
             <span>Tree settings and export</span>
           </button>
           <div class="mcc-options-panel">
-            <div class="constrain-selection">
-              <label>
-                <input type="checkbox"/>
-                Only select high credibility tips or branches
-              </label>
-            </div>
             <div class="mcc-opt-list confidence">
               <label >Credibility threshold <span class="mcc-opt--confidence-readout">90</span>%
                 <div class="mcc-opt--confidence-range block-slider">
@@ -92,11 +86,20 @@
                 <label>Credibility
                   <input type="radio" name="mcc-opt--color" value="confidence" class="mcc-opt" />
                 </label>
-                <label>Metadata
+                <label class="color-by-metadata">Metadata
                   <input type="radio" name="mcc-opt--color" value="metadata" class="mcc-opt" />
+                </label>
+                <label>None
+                  <input type="radio" name="mcc-opt--color" value="none" class="mcc-opt" />
                 </label>
               </div>
             </div>
+              <div class="constrain-selection">
+                <label>
+                  <input type="checkbox" />
+                  Only select high credibility tips or branches
+                </label>
+              </div>
             <div class="mcc-opt-list branch-size">
               <label>
                 <input type="checkbox" id="branch-size-radio" name="branch-size" checked>

@@ -44,6 +44,7 @@
 
   .toggle {
     pointer-events: all;
+    background-color: #fcfcfc;
     left: 0;
     bottom: 0;
     font-size: calc(var(--unit) * 1.25);
@@ -106,13 +107,13 @@
 }
 
 .mcc-options-panel {
-  border: 1px solid #e3e3e3;
+  border: 1px solid  var(--header-option-stroke-static);
   background-color: #fcfcfc;
-  width: 100%;
+  width: 106%;
   transition: all 0.15s;
   position: relative;
   display: grid;
-  grid-template-columns: calc(50% - 5px) calc(50% - 5px);
+  grid-template-columns: 1fr 1fr;
   grid-template-rows: auto auto auto;
   gap: .7em calc(5px * 2);
   font-size: 12px;
@@ -121,18 +122,19 @@
   opacity: 0;
   visibility: hidden;
   min-width: 300px;
+  z-index: 100;
 }
 
 
 .constrain-selection {
   font-size: 12px;
-  margin-bottom: 10px;
   color: #777;
   display: flex;
   gap: 7px;
   align-items: flex-start;
   line-height: 1.2;
   grid-column: span 2;
+  margin-top: 0.5em;
 }
 
 .mcc-opt-list {
@@ -163,7 +165,7 @@
 
 .mcc-opt-list.branch-size {
   grid-column: 1 / span 2;
-  margin: .5em 0;
+  margin-top: .5em;
 
   input {
     appearance: auto !important;
@@ -185,7 +187,6 @@
   label,
   output {
     color: #777;
-    font-weight: 700;
   }
 
   .export-buttons {
@@ -212,6 +213,7 @@
 
 .toggle-container {
   display: flex;
+  margin-top: 2px;
 
   input[type="radio"] {
     position: absolute;

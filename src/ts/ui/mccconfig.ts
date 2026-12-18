@@ -3,7 +3,8 @@ import { YSpacing, Topology, ColorOption, Presentation,
   COLOR_CONF, COLOR_METADATA, PRESENTATION_ALL, PRESENTATION_UMBRELLA,
   CONFIDENCE_DEFAULT, ColorDict, Screens, NavigateFunctionType, UNDEF,
   ZoomFnc,
-  UNSET} from './common';
+  UNSET,
+  COLOR_NONE} from './common';
 import { ColumnSummary, Metadata} from './metadata';
 import { ColorChooser, UNDEF_COLOR } from './colorchooser';
 import { NodeMetadata, FieldTipCount } from './nodemetadata';
@@ -23,12 +24,13 @@ const Y_EVEN_SELECTOR = `input[name=mcc-opt--y-spacing][value=${Y_EVEN_SPACING}]
   TOPO_BEST_SELECTOR = `input[name=mcc-opt--topology][value=${TOPOLOGY_BEST_OF}]`,
   COLOR_CONF_SELECTOR = `input[name=mcc-opt--color][value=${COLOR_CONF}]`,
   COLOR_META_SELECTOR = `input[name=mcc-opt--color][value=${COLOR_METADATA}]`,
+  COLOR_NONE_SELECTOR = `input[name=mcc-opt--color][value=${COLOR_NONE}]`,
   PRESENTATION_ALL_SELECTOR = `input[name=mcc-opt--nodes][value=${PRESENTATION_ALL}]`,
   PRESENTATION_UMBRELLA_SELECTOR = `input[name=mcc-opt--nodes][value=${PRESENTATION_UMBRELLA}]`,
   CONFIDENCE_RANGE_SELECTOR = '.mcc-opt--confidence-range',
   CONFIDENCE_READOUT_SELECTOR = '.mcc-opt--confidence-readout',
   ZOOM_RESET_SELECTOR = '.mcc-zoom-button.reset',
-  BRANCHWIDTH_CHECKBOX_SELECTOR = '.mcc-opt-list.branch-size';
+  BRANCHWIDTH_CHECKBOX_SELECTOR = '.mcc-opt-list.branch-size input';
 
 
 
@@ -104,7 +106,7 @@ export class MccConfig {
     this.colorCallback = event=>{
       const target = event.target as HTMLInputElement;
       if (target) {
-        const color = target.value === COLOR_CONF ? ColorOption.confidence : ColorOption.metadata;
+        const color = target.value === COLOR_CONF ? ColorOption.confidence : target.value === COLOR_METADATA ? ColorOption.metadata : ColorOption.none;
         if (color === ColorOption.metadata && this.metadataField === null) {
           /* send the user to the customize page */
           goTo(Screens.customize);
@@ -148,6 +150,21 @@ export class MccConfig {
     this.updateCallback = callback;
   }
 
+  updateColorByOptionButtons(): void {
+    if (!this.div) return;
+    const colorInputs: Array<[ColorOption, string]> = [
+      [ColorOption.confidence, COLOR_CONF_SELECTOR],
+      [ColorOption.metadata, COLOR_META_SELECTOR],
+      [ColorOption.none, COLOR_NONE_SELECTOR],
+    ];
+
+    for (const [option, selector] of colorInputs) {
+      const input = this.div.querySelector<HTMLInputElement>(selector);
+      if (input) {
+        input.checked = option === this.colorOption;
+      }
+    }
+  }
 
   /*
   @param applyUpdate: you can send `false` when there's other work to be done
@@ -216,6 +233,7 @@ export class MccConfig {
       addListener(TOPO_BEST_SELECTOR, this.topologyCallback, this.topology === Topology.bestof);
       addListener(COLOR_CONF_SELECTOR, this.colorCallback, this.colorOption === ColorOption.confidence);
       addListener(COLOR_META_SELECTOR, this.colorCallback, this.colorOption === ColorOption.metadata);
+      addListener(COLOR_NONE_SELECTOR, this.colorCallback, this.colorOption === ColorOption.none);
       addListener(PRESENTATION_ALL_SELECTOR, this.presentationCallback, this.presentation === Presentation.all);
       addListener(PRESENTATION_UMBRELLA_SELECTOR, this.presentationCallback, this.presentation === Presentation.umbrella);
       addListener(BRANCHWIDTH_CHECKBOX_SELECTOR, this.sizeBranchWidthCallback, this.branchWidthByTips === true);
@@ -294,7 +312,7 @@ export class MccConfig {
   }
 
   setColorSystem(option: ColorOption): void {
-    // console.debug('setColorSystem', color);
+    // console.trace('setting ColorSystem to', option, 'was', this.colorOption);
     let updatingColor = option !== this.colorOption || (option === ColorOption.metadata && this.metadataColorsDirty);
     if (updatingColor && option === ColorOption.metadata && (!this.metadataField || !this.metadataColors)) {
       updatingColor = false;
@@ -329,7 +347,11 @@ export class MccConfig {
       this.branchWidthByTips = sizeByTips;
       this.updateCallback();
     }
+  }
 
+  updateBranchWidthToggle(): void {
+    if (!this.div) return;
+    (this.div.querySelector(`${BRANCHWIDTH_CHECKBOX_SELECTOR}`) as HTMLInputElement).checked = this.branchWidthByTips;
   }
 
   clearMetadata() : void {
@@ -400,6 +422,7 @@ export class MccConfig {
       removeChangeListener(TOPO_BEST_SELECTOR, this.topologyCallback);
       removeChangeListener(COLOR_CONF_SELECTOR, this.colorCallback);
       removeChangeListener(COLOR_META_SELECTOR, this.colorCallback);
+      removeChangeListener(COLOR_NONE_SELECTOR, this.colorCallback);
       removeChangeListener(BRANCHWIDTH_CHECKBOX_SELECTOR, this.sizeBranchWidthCallback);
       // removeChangeListener(CONFIDENCE_RANGE_SELECTOR, this.confidenceCallback);
       const removeClickListener = (selector: string, callback:returnless)=>{
