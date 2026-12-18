@@ -109,11 +109,11 @@
 .mcc-options-panel {
   border: 1px solid  var(--header-option-stroke-static);
   background-color: #fcfcfc;
-  width: 110%;
+  width: 106%;
   transition: all 0.15s;
   position: relative;
   display: grid;
-  grid-template-columns: calc(45% - 5px) calc(50% - 5px);
+  grid-template-columns: 1fr 1fr;
   grid-template-rows: auto auto auto;
   gap: .7em calc(5px * 2);
   font-size: 12px;
@@ -213,6 +213,7 @@
 
 .toggle-container {
   display: flex;
+  margin-top: 2px;
 
   input[type="radio"] {
     position: absolute;
