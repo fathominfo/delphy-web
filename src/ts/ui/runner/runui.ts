@@ -1097,7 +1097,10 @@ export class RunUI extends MccUI {
 
 
   setTreeColors(summary: SummaryTree): void {
-    this.mccTreeCanvas.setColorsByConfidence(summary);
+    if (this.sharedState.mccConfig.colorOption === ColorOption.metadata) {
+      this.lastSharedStateColorOptionIsMetadata = true;
+      this.sharedState.mccConfig.colorOption = this.lastRunUIColorOption ?? ColorOption.confidence;
+    } else this.mccTreeCanvas.setColors(summary);
   }
 
 
