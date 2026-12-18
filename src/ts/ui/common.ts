@@ -262,96 +262,42 @@ export const mutToPos = (s:string):number => {
   return r ? parseInt(r[1]) : -1;
 }
 
+// 1 = monthly, 3 = quarterly, 12 = yearly, 60 = 5 years, ...
+const MONTH_STEPS = [1, 3, 6, 12, 24, 60, 120, 240, 600];
+const DAY_STEPS = [1, 2, 5, 7, 14];
 
-export const MONTHLY = 1,
-  QUARTERLY = 2,
-  YEARLY = 3,
-  FIVE_YEARLY = 4,
-  TEN_YEARLY = 5;
-
-const MONTH_STEPS = [1, 2, 3, 6, 12, 24, 60, 120, 240];
+const DAYS_PER_MONTH = 30.44;
 
 export const getDenseTimelineIndices = (
   minDate: number,
   maxDate: number,
   maxLabels = 12
-) => {
+): DateLabel[] => {
   const range = maxDate - minDate + 1;
   const daysPerLabel = range / maxLabels;
-  const step =
-    MONTH_STEPS.find(s => s * 30.44 >= daysPerLabel) ??
-    MONTH_STEPS[MONTH_STEPS.length - 1];
 
   const timelineIndices: DateLabel[] = [new DateLabel(maxDate)];
+  const minGap = daysPerLabel / 2;
+
+  // short ranges: counted back from maxDate, evenly spaced day ticks
+  if (daysPerLabel < DAYS_PER_MONTH) {
+    const step = DAY_STEPS.find(s => s >= daysPerLabel) ?? DAY_STEPS[DAY_STEPS.length - 1];
+    for (let d = maxDate - step; d > minDate; d -= step) {
+      timelineIndices.push(new DateLabel(d));
+    }
+    return timelineIndices;
+  }
+  // longer ranges: year + month ticks
+  const step = MONTH_STEPS.find(s => s * DAYS_PER_MONTH >= daysPerLabel) ?? MONTH_STEPS[MONTH_STEPS.length - 1];
+
   for (let d = maxDate - 1; d > minDate; d--) {
     const dl = new DateLabel(d);
-    if (step === 1) {
-      // one tick per N days
-      if (dl.day % Math.ceil(daysPerLabel) === 0) {
-        timelineIndices.push(dl);
-      }
-    } else {
-      // one tick per month
-      if (dl.day === 1 && (dl.year * 12 + dl.month) % step === 0) {
-        timelineIndices.push(dl);
-      }
-    }
-
-  }
-  return timelineIndices;
-};
-
-const getTimelineIndices = (minDate: number, maxDate: number) => {
-  const timelineIndices = [],
-    range = maxDate - minDate + 1,
-    daysPerLabel = Math.ceil(range / 5);
-  let d = maxDate,
-    dl = new DateLabel(d),
-    prev = new DateLabel(d),
-    labelFreq = TEN_YEARLY;
-  timelineIndices.push(dl);
-  if (daysPerLabel <= 31) {
-    labelFreq = MONTHLY;
-  } else if (daysPerLabel < 100) {
-    labelFreq = QUARTERLY;
-  } else if (daysPerLabel < 400) {
-    labelFreq = YEARLY;
-  } else if (daysPerLabel < 2000) {
-    labelFreq = FIVE_YEARLY;
-  }
-
-  for (d = maxDate - 1; d > minDate; d--) {
-    dl = new DateLabel(d);
-    if (dl.day === 1) {
-      switch (labelFreq) {
-      case MONTHLY:
-        timelineIndices.push(dl);
-        break;
-      case QUARTERLY:
-        if (dl.month % 3 === 0 && Math.abs(prev.month - dl.month) > 1) {
-          timelineIndices.push(dl);
-          prev = dl;
-        }
-        break;
-      case YEARLY:
-        if (dl.month === 0) {
-          timelineIndices.push(dl);
-          prev = dl;
-        }
-        break;
-      case FIVE_YEARLY:
-        if (dl.month === 0 && Math.abs(prev.year - dl.year) > 4) {
-          timelineIndices.push(dl);
-          prev = dl;
-        }
-        break;
-      case TEN_YEARLY:
-        if (dl.month === 0 && Math.abs(prev.year - dl.year) > 9) {
-          timelineIndices.push(dl);
-          prev = dl;
-        }
-        break;
-      }
+    if (
+      dl.day === 1 &&
+      (dl.year * 12 + dl.month) % step === 0 &&
+      maxDate - d >= minGap
+    ) {
+      timelineIndices.push(dl);
     }
   }
   return timelineIndices;
@@ -420,19 +366,11 @@ interface TextPosition {
 }
 
 
-function getFallbackTextHeight(ctx: CanvasRenderingContext2D): number {
-  const match = /(\d+(?:\.\d+)?)px/.exec(ctx.font || "");
-  return match ? parseFloat(match[1]) : 12;
-
-}
 export function measureText(ctx: CanvasRenderingContext2D, text: string, textPosition?: TextPosition): MyTextMetrics {
   const metrics = ctx.measureText(text);
   const width = metrics.width;
 
-  let height = metrics.actualBoundingBoxAscent + metrics.actualBoundingBoxDescent;
-  if (!Number.isFinite(height)) {
-    height = getFallbackTextHeight(ctx);
-  }
+  const height = metrics.actualBoundingBoxAscent + metrics.actualBoundingBoxDescent;
 
   const myMetrics: MyTextMetrics = { width, height };
   if (textPosition) {
