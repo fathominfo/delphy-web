@@ -16,7 +16,8 @@ export enum Topology {
 }
 export enum ColorOption {
   confidence = 1,
-  metadata = 2
+  metadata = 2,
+  none = -1,
 }
 export enum Presentation {
   all = 1,
@@ -40,6 +41,7 @@ export const TOPOLOGY_MCC = "mcc";
 export const TOPOLOGY_BEST_OF = "mcs";
 export const COLOR_CONF = "confidence";
 export const COLOR_METADATA = "metadata";
+export const COLOR_NONE = "none";
 export const PRESENTATION_ALL = "all";
 export const PRESENTATION_UMBRELLA = "mutations";
 

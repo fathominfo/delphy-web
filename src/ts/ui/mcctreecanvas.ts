@@ -382,9 +382,10 @@ export class MccTreeCanvas extends TreeCanvas {
     const mccConfig = this.mccConfig;
     if (!mccConfig || mccConfig.colorOption === ColorOption.confidence) {
       this.setColorsByConfidence(tree);
-    } else {
-      //  if (mccConfig.metadataColors && mccConfig.colorOption === ColorOption.metadata) {
+    } else if (mccConfig.metadataColors && mccConfig.colorOption === ColorOption.metadata) {
       this.setColorsByMetadata(tree);
+    }else{
+      this.setColorsByNothing(tree)
     }
   }
 
@@ -431,6 +432,17 @@ export class MccTreeCanvas extends TreeCanvas {
     this.colorsUnSet = false;
   }
 
+  setColorsByNothing(_tree: Tree): void {
+    const mccConfig = this.mccConfig,
+      size = this.nodeYs.length;
+    if (!mccConfig) return;
+    for (let index = 0; index < size; index++) {
+      const color = HI_CONFIDENCE_COLOR;
+      this.nodeColors[index] = color;
+      this.branchColors[index] = color;
+    }
+    this.colorsUnSet = false;
+  }
 
   setNodeColor(index: number, ctx: CanvasRenderingContext2D | Context2d): void {
     // if (this.colorsUnSet) {
