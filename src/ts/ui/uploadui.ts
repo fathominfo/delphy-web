@@ -524,6 +524,7 @@ function bindUpload(p:Pythia, sstate:SharedState, callback : ()=>void, setConfig
         uploadDiv.classList.remove('loading');
         uploadDiv.classList.add('parsing');
         qc.reset();
+        sstate.fileName = `${folder}.maple`;
         if (fileToLoad.endsWith(".maple")) {
           initFileUpload(fileToLoad, pythia, true, bytesJs, runParams).then(fetchMetadata);
         } else {
