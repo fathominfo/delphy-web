@@ -2,7 +2,8 @@ import { YSpacing, Topology, ColorOption, Presentation,
   Y_EVEN_SPACING, Y_GENETIC_DISTANCE, TOPOLOGY_MCC, TOPOLOGY_BEST_OF,
   COLOR_CONF, COLOR_METADATA, PRESENTATION_ALL, PRESENTATION_UMBRELLA,
   CONFIDENCE_DEFAULT, ColorDict, getTimestampString, MetadataColorOption,
-  COLOR_NONE} from '../common';
+  COLOR_NONE,
+  BRANCH_WIDTH_EVEN} from '../common';
 import {noop} from '../../constants';
 import {MccUI} from '../mccui';
 import {SharedState} from '../../sharedstate';
@@ -263,11 +264,11 @@ export class CustomizeUI extends MccUI {
     });
 
     // branch width
-    const branchWidthToggle = this.div.querySelector("#customize--tree-branch-width .paragraph-checkbox input") as HTMLInputElement;
-    branchWidthToggle.addEventListener("change", () => {
-      const sizeByTips = branchWidthToggle.checked;
+    (this.div.querySelectorAll("#customize--tree-branch-width .paragraph-radio input") as NodeListOf<HTMLInputElement>).forEach(el => {
+      const sizeByTips = el.value === BRANCH_WIDTH_EVEN ? false : true;
       this.branchWidtByTips = sizeByTips;
       this.sharedState.mccConfig.setBranchWidth(sizeByTips);
+      el.addEventListener("input", () => this.setBranchWidth(sizeByTips));
     });
 
     // spacing
@@ -554,8 +555,10 @@ export class CustomizeUI extends MccUI {
 
   setBranchWidth(branchWidthByTips: boolean) {
     this.branchWidtByTips = branchWidthByTips;
-    const branchWidthToggle = this.div.querySelector("#customize--tree-branch-width .paragraph-checkbox input") as HTMLInputElement;
-    branchWidthToggle.checked = branchWidthByTips;
+    (this.div.querySelectorAll("#customize--tree-branch-width .paragraph-radio input") as NodeListOf<HTMLInputElement>).forEach(el => {
+      el.checked = el.value === BRANCH_WIDTH_EVEN ? !branchWidthByTips : branchWidthByTips;
+    });
+    this.sharedState.mccConfig.setBranchWidth(branchWidthByTips);
   }
 
   setSpacing(spacing: YSpacing) {

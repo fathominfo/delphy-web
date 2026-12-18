@@ -35,6 +35,7 @@ export enum Screens {
 /*
 these correspond to values on the HTML radio buttons
 */
+export const BRANCH_WIDTH_EVEN = "even";
 export const Y_EVEN_SPACING = "even";
 export const Y_GENETIC_DISTANCE = "genetic";
 export const TOPOLOGY_MCC = "mcc";
